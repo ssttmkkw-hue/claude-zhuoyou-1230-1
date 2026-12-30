@@ -1,13 +1,16 @@
 (function () {
   'use strict';
-  const { MAX_PICKS, createRound, togglePick, lockPicks } = XZRules;
+  const { MAX_PICKS, createRound, togglePick, lockPicks, sealRound, remaining, pointProblem, pointCard, scores, standings, seatView } = XZRules;
+  const ME = 0;
   const $ = id => document.getElementById(id);
   const LENS = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l4.5 4.5"/></svg>';
   const GUIDE = `挑出别人也会想到的图，1–${MAX_PICKS} 张`;
   const FULL = `最多 ${MAX_PICKS} 张，先取消一张再选`;
 
-  let topicIndex = 0;
-  let state;
+  let roundNo = 0;      // 从 0 起，决定题目和首位指图的人
+  let state;            // 选图阶段
+  let round = null;     // 锁定后的四席局面
+  let aim = null;       // 轮到自己时已点中、还没确认的图
   let previewAt = 0;
 
   /* 界面刚切换时，连点的第二下会落到新露出的按钮上。短时间内丢弃这类触点，键盘操作不受影响。 */
@@ -26,9 +29,19 @@
     $('hint').classList.toggle('warn', !!warn);
   }
 
+  const seatName = s => XZSeats[s].name;
+  const badge = s => `<i class="badge s${s}">${XZSeats[s].mark}</i>`;
+  const topic = () => XZTopics[roundNo % XZTopics.length];
+  const nth = card => state.cards.indexOf(card) + 1;
+  const names = list => list.map(seatName).join('、');
+
   function start(index) {
-    topicIndex = index % XZTopics.length;
-    state = createRound(XZTopics[topicIndex]);
+    roundNo = index;
+    round = null;
+    aim = null;
+    state = createRound(topic());
+    $('result').hidden = true;
+    $('grid').hidden = false;
     $('word').textContent = state.word;
     $('previewWord').textContent = state.word;
     $('grid').innerHTML = state.cards.map((id, i) => `
@@ -38,19 +51,154 @@
       </div>`).join('');
     hint(GUIDE);
     render();
+    settle();
   }
 
   function render() {
+    $('seats').hidden = !round;
+    document.body.classList.toggle('revealing', !!round);
+    if (round) return renderRound();
     const n = state.picks.length;
-    const locked = state.phase === 'locked';
     $('count').innerHTML = `已选 <b>${n}</b> / ${MAX_PICKS}`;
-    $('grid').classList.toggle('locked', locked);
     for (const b of $('grid').querySelectorAll('.pick')) {
       b.setAttribute('aria-pressed', state.picks.includes(b.dataset.card));
-      b.setAttribute('aria-disabled', locked);
     }
-    $('action').textContent = locked ? '换个词再选' : n ? `锁定 ${n} 张` : '先选一张图';
-    $('action').setAttribute('aria-disabled', !locked && !n);
+    $('action').textContent = n ? `锁定 ${n} 张` : '先选一张图';
+    $('action').setAttribute('aria-disabled', !n);
+  }
+
+  /* ---- 揭图 ---- */
+
+  const WHY = {
+    unpicked: '你没选这张，只能指自己选过的图',
+    revealed: '这张已经揭开了'
+  };
+
+  function renderSeats() {
+    const last = round.ledger.at(-1);
+    $('seats').innerHTML = scores(round).map(({ seat: s, total }) => {
+      const gain = last && last.gains[s];
+      const status = round.fallen[s] ? '坠落' : `剩 ${remaining(round, s).length} 张`;
+      return `<li class="seat${round.turn === s ? ' turn' : ''}${round.fallen[s] ? ' fallen' : ''}"${round.turn === s ? ' aria-current="true"' : ''}>
+        <span class="who">${badge(s)}<b>${total}</b>${gain ? `<em>+${gain}</em>` : '<small>星</small>'}</span>
+        <span class="status">${round.dark === s ? '<u aria-hidden="true">☾</u><span class="sr">黑暗，</span> ' : ''}${status}</span></li>`;
+    }).join('');
+  }
+
+  function renderRound() {
+    const done = round.phase === 'done';
+    const myTurn = round.turn === ME;
+    const last = round.ledger.at(-1);
+    $('count').innerHTML = `第 <b>${roundNo + 1}</b> 轮`;
+    renderSeats();
+    state.cards.forEach((id, i) => {
+      const cell = $('grid').children[i];
+      const pick = cell.querySelector('.pick');
+      const entry = round.ledger.find(e => e.card === id);
+      const mine = round.picks[ME].includes(id);
+      pick.setAttribute('aria-pressed', mine);
+      pick.setAttribute('aria-disabled', !!pointProblem(round, ME, id));
+      pick.setAttribute('aria-label', `第 ${i + 1} 张，${XZScenes[id].alt}` +
+        (mine ? '，你选过' : '') + (entry ? `，已揭开，${names(entry.who)}选了` : '') + (aim === id ? '，准备指这张' : ''));
+      cell.classList.toggle('open', !!entry);
+      cell.classList.toggle('aim', aim === id);
+      cell.classList.toggle('last', !!last && last.card === id && aim === null);
+      cell.querySelector('.hits')?.remove();
+      if (entry) pick.insertAdjacentHTML('beforeend',
+        `<span class="hits" aria-hidden="true">${entry.who.map(badge).join('')}${entry.fell ? '<i class="fell">坠落</i>' : ''}</span>`);
+    });
+    const text = done ? '看结算' : myTurn ? (aim ? `指第 ${nth(aim)} 张` : '点一张你选过的图') : `看${seatName(round.turn)}指图`;
+    $('action').textContent = text;
+    $('action').setAttribute('aria-disabled', myTurn && !aim);
+  }
+
+  function describe(entry) {
+    const head = `${seatName(entry.seat)}指第 ${nth(entry.card)} 张`;
+    if (entry.fell) return `${head}，没有别人选，坠落`;
+    const star = entry.who.length === 2 ? 3 : 2;
+    const out = entry.who.filter(s => !entry.gains[s]);
+    return `${head}，${names(entry.who)}都选了，各得 ${star} 星` + (out.length ? `（${names(out)}已坠落，不得星）` : '');
+  }
+
+  function narrate() {
+    const last = round.ledger.at(-1);
+    const parts = last ? [describe(last)] : [];
+    if (round.phase === 'done') parts.push('没有人能再指图了');
+    else {
+      if (round.passed.length) parts.push(`${names(round.passed)}没有图可指，跳过`);
+      if (round.turn === ME) parts.push(last ? '轮到你了' : '你先指，点一张自己选的图');
+      else if (!last) parts.push(`这轮${seatName(round.turn)}先指`);
+    }
+    hint(parts.join('。'));
+  }
+
+  function seal() {
+    round = sealRound({
+      word: state.word, cards: state.cards,
+      picks: [state.picks, ...topic().rivals],
+      first: roundNo % XZSeats.length
+    });
+    $('sealedTally').innerHTML = XZSeats.map((seat, s) =>
+      `<li${round.dark === s ? ' class="dark"' : ''}>${badge(s)}<span>${seat.name}</span><b>${round.picks[s].length} 张</b></li>`).join('');
+    $('sealedDark').textContent = round.dark === null
+      ? '最多的不止一人，这轮没有人在黑暗里。'
+      : `☾ ${seatName(round.dark)}选得最多，在黑暗里。`;
+    narrate();
+    render();
+    open($('sealed'));
+  }
+
+  function play(seat, card, seq) {
+    const result = pointCard(round, seat, card, seq);
+    if (!result.ok) return;
+    round = result.state;
+    aim = null;
+    narrate();
+    render();
+    settle();
+  }
+
+  /* 点中一张自己的图作为准备，底部按钮再确认 */
+  function aimAt(card) {
+    if (round.phase === 'done') return;
+    if (round.turn !== ME) return hint(`现在轮到${seatName(round.turn)}，点下面的按钮继续`, true);
+    const problem = pointProblem(round, ME, card);
+    if (problem) return hint(WHY[problem], true);
+    aim = card;
+    hint(`准备指第 ${nth(card)} 张，点下面的按钮确认`);
+    render();
+  }
+
+  function advance() {
+    if (round.phase === 'done') return $('result').hidden ? showResult() : start(roundNo + 1);
+    if (round.turn !== ME) return play(round.turn, XZAI.choosePoint(seatView(round, round.turn)), round.seq);
+    if (aim) return play(ME, aim, round.seq);
+    hint('先点一张你选过、还没揭开的图', true);
+  }
+
+  function showResult() {
+    const table = standings(round);
+    const me = table.find(r => r.seat === ME);
+    const tied = table.filter(r => r.rank === me.rank).length > 1;
+    hint(`你得 ${me.total} 星，${tied ? '并列' : ''}第 ${me.rank} 名`);
+    const rows = table.map(r => {
+      const sum = r.got.length ? r.got.join('＋') : '没有得星';
+      const note = r.penalty ? `，黑暗坠落 −${r.penalty}`
+        : round.dark === r.seat ? (round.fallen[r.seat] ? '，黑暗坠落 −0' : '，黑暗但没坠落，不扣')
+        : round.fallen[r.seat] ? '，坠落' : '';
+      return `<li${r.seat === ME ? ' class="me"' : ''}><span class="rank">${r.rank}</span>${badge(r.seat)}
+        <span class="sum"><b>${seatName(r.seat)}</b><small>${sum}${note}</small></span><span class="total">${r.total} 星</span></li>`;
+    }).join('');
+    const log = round.ledger.map(e => `<li>${XZArt(e.card)}<span>${describe(e)}</span></li>`).join('');
+    const shut = state.cards.filter(c => !round.revealed.includes(c) && round.picks.some(p => p.includes(c)))
+      .map(c => `<li class="shut">${XZArt(c)}<span>第 ${nth(c)} 张没人揭开。${names([0, 1, 2, 3].filter(s => round.picks[s].includes(c)))}选过，不计星</span></li>`).join('');
+    $('result').innerHTML = `<ol class="board">${rows}</ol><h2>逐图得星</h2><ol class="log">${log}${shut}</ol>
+      <p class="note">试玩版：三名对手的选图是预设的，还不会自己联想。</p>`;
+    $('grid').hidden = true;
+    $('result').hidden = false;
+    $('result').scrollTop = 0;
+    $('action').textContent = '再来一轮';
+    settle();
   }
 
   function toggle(card) {
@@ -65,11 +213,15 @@
   function renderPreview(message) {
     const id = state.cards[previewAt];
     const picked = state.picks.includes(id);
+    const entry = round && round.ledger.find(e => e.card === id);
+    if (entry && !message) message = `${previewAt + 1} / ${state.cards.length}　${describe(entry)}`;
     $('previewArt').innerHTML = XZArt(id);
     $('previewCaption').textContent = message || `${previewAt + 1} / ${state.cards.length}　${XZScenes[id].alt}`;
-    const locked = state.phase === 'locked';
-    $('previewPick').textContent = locked ? (picked ? '✓ 已锁定' : '没有选这张') : picked ? '✓ 已选，点此取消' : '选这张';
-    $('previewPick').setAttribute('aria-disabled', locked);
+    const problem = round && pointProblem(round, ME, id);
+    $('previewPick').textContent = round
+      ? (!problem ? '准备指这张' : entry ? '已揭开' : picked ? '✓ 你选过' : '你没选这张')
+      : picked ? '✓ 已选，点此取消' : '选这张';
+    $('previewPick').setAttribute('aria-disabled', !!problem);
   }
 
   function stepPreview(delta) {
@@ -91,10 +243,16 @@
       return;
     }
     const pick = e.target.closest('.pick');
-    if (pick) toggle(pick.dataset.card);
+    if (pick) (round ? aimAt : toggle)(pick.dataset.card);
   });
 
   $('previewPick').addEventListener('click', () => {
+    if (round) {
+      if (pointProblem(round, ME, state.cards[previewAt])) return;
+      aimAt(state.cards[previewAt]);
+      $('preview').close();
+      return;
+    }
     const result = toggle(state.cards[previewAt]);
     renderPreview(result.reason === 'full' ? FULL : '');
   });
@@ -111,9 +269,8 @@
   });
 
   $('action').addEventListener('click', () => {
-    if (state.phase === 'locked') {
-      start(topicIndex + 1);
-      settle();
+    if (round) {
+      advance();
       return;
     }
     if (!state.picks.length) {
@@ -135,10 +292,12 @@
     const result = lockPicks(state);
     state = result.state;
     $('confirm').close();
-    if (result.ok) hint('已锁定。试玩版到这里，对手和揭图还没开放');
-    render();
+    if (result.ok) seal();
   });
+  $('sealedGo').addEventListener('click', () => $('sealed').close());
+  $('sealed').addEventListener('close', settle);
   $('confirm').addEventListener('close', settle);
 
   start(0);
+  settleUntil = 0;
 })();
