@@ -5,6 +5,7 @@
    第 17 轮的 FULL 都按 even 配：第 0–3、5 组用 1，第 4 组从 1、2、3、5 里各挑一条，第 6 组从 1、4 里挑，第 8 组从 1、3 里挑，第 7 组没动。
    除了合格，还要求好得星（见 yields），免得有的词怎么选都落空，所以慢，一组约五分钟。
    node tools/vet.js t3 给第 3 个主题单独配九宫格：每册三个词，除好得星外还要求和对手差距适中（见 even），后面可再写第几册。
+   node tools/vet.js t1 2 1 第三个数也写上，就用对手更强一点的标准（见 FIRM）配五条候选，“人与人”用；再由 tools/blend.js 按整局胜率挑。
    前两册最早的路线（XZRoutes 前 24 条）没有这一条要求，留着给旧链接用。
    judge、yields 也供测试复核已收录的题组。 */
 'use strict';
@@ -45,13 +46,19 @@ function judge(word, cards, seeds = SEEDS) {
 /* 这一题好不好得星：两种替身各选四张、由稳到险地指，平均每轮得几星；lag 是最强的对手平均每轮比替身多几星。
    plain 只认点题的物件，rough 大致看得出三组标注。对手与正式局的标准档相同。 */
 function yields(word, cards, seeds = SEEDS) {
+  const played = rounds(word, cards, seeds), mean = f => list => list.reduce((n, each) => n + f(each) / seeds, 0);
+  const own = mean(each => each[0]), lag = list => Math.max(...[1, 2, 3].map(r => mean(each => each[r] - each[0])(list)));
+  return { plain: own(played.plain), rough: own(played.rough), lag: { plain: lag(played.plain), rough: lag(played.rough) } };
+}
+/* 两种替身各打几轮，每轮记下四席的净分 */
+function rounds(word, cards, seeds) {
   const things = XZWords.find(w => w.word === word).links.thing;
   const luck = (i, c) => XZAI.chance('yield', i, c);
   const eyes = {
     plain: (i, c) => F[c].thing.filter(t => things.includes(t)).length + luck(i, c) * .5,
     rough: (i, c) => XZAI.common(word, c) + luck(i, c) * 5
   };
-  const sum = { plain: 0, rough: 0 }, led = { plain: [0, 0, 0], rough: [0, 0, 0] };
+  const played = { plain: [], rough: [] };
   for (let i = 0; i < seeds; i++) {
     const rivals = [1, 2, 3].map(seat => XZAI.choosePicks({ word, cards, seat, seed: `yield${i}` }));
     for (const k in eyes) {
@@ -61,12 +68,10 @@ function yields(word, cards, seeds = SEEDS) {
         const card = round.turn ? XZAI.choosePoint(R.seatView(round, round.turn)) : mine.find(c => !round.revealed.includes(c));
         round = R.pointCard(round, round.turn, card).state;
       }
-      const each = R.scores(round).map(r => r.total);
-      sum[k] += each[0] / seeds;
-      led[k].forEach((_, r) => { led[k][r] += (each[r + 1] - each[0]) / seeds; });
+      played[k].push(R.scores(round).map(r => r.total));
     }
   }
-  return { ...sum, lag: { plain: Math.max(...led.plain), rough: Math.max(...led.rough) } };
+  return played;
 }
 /* 离好得星还差多少，够了为零。门槛定在前两册各词的常见水平附近。 */
 const FAIR = { plain: 5.5, rough: 7 };
@@ -78,12 +83,15 @@ function short(word, cards, seeds) {
    范围取自“人与人”“日子”“心事”三类的平均水平。 */
 const EVEN = { plain: [-.4, .8], rough: [-1.6, -.6] };
 const off = (x, [low, high]) => Math.max(0, low - x, x - high);
-function even(word, cards, seeds) {
+const evenIn = band => (word, cards, seeds) => {
   const { plain, rough, lag } = yields(word, cards, seeds);
   return Math.max(0, FAIR.plain - plain) + 1.5 * Math.max(0, FAIR.rough - rough)
-    + .7 * off(lag.plain, EVEN.plain) + off(lag.rough, EVEN.rough);
-}
-module.exports = { judge, opposites, yields };
+    + .7 * off(lag.plain, band.plain) + off(lag.rough, band.rough);
+};
+const even = evenIn(EVEN);
+/* “人与人”三名对手各有擅长的词，一局下来互相抵消，单看每轮差距会偏容易，所以要对手再强一点 */
+const FIRM = { plain: [.2, 1.2], rough: [-1.1, -.2] };
+module.exports = { judge, opposites, yields, rounds };
 
 /* 随机换图爬山：每次交换两个词的一张图，只要总问题不增加就接受。
    还计较好不好得星，前半程偶尔容忍变差，免得卡住；不达标也返回，由分数排先后。
@@ -143,7 +151,9 @@ if (require.main === module) {
       const words = globalThis.XZThemes[theme - 1].words.filter(w => names.slice(book * 12, book * 12 + 12).includes(w));
       /* 搜的时候只试十几局，容易碰巧；挑的时候用两百局重算 */
       const fair = names => r => r.every((c, i) => even(names[i], c, 200) < .9);
-      const { chosen } = pick(words, cardsOf(book), `theme${theme}.${book}`, 8, even, fair(words));
+      const extra = process.argv[4], firm = evenIn(FIRM);
+      const { chosen } = extra ? pick(words, cardsOf(book), `theme${theme}.${book}f${extra}`, 5, firm, r => r.every((c, i) => firm(words[i], c, 200) < .7), 5)
+        : pick(words, cardsOf(book), `theme${theme}.${book}`, 8, even, fair(words));
       console.log(`// ${words.join(' ')}`);
       for (const r of chosen) console.log(row(book, r));
     }

@@ -2140,3 +2140,79 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     await q.close();
   });
 }
+
+/* 战绩里先放三局：一局没说坐哪一席、一局坐甲席、一局是以前的。小雨只认摆法，手机主人只认物件 */
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：几局合起来看：沿用名字与席位、补席位、改席位，两人的说法对得上，刷新后还在`, async () => {
+    const { play, LEANERS } = require('../tools/pairs.js');
+    for (const f of ['daily', 'record']) require(`../js/${f}.js`);
+    const { XZRecord: B, XZLean: L } = globalThis, [thing, look] = ['只认物件，杂念五成', '只认摆法，杂念五成'].map(k => LEANERS[k]);
+    const at = hours => (Date.now() - hours * 36e5).toString(36);
+    let book = B.empty();
+    book = B.add(book, { ...play('1c-1', [look, thing]), id: at(30) }, '小雨').book;
+    book = B.add(book, { ...play('3c-2', [thing, look]), id: at(1) }, '小雨', 0).book;
+    book.games.unshift({ key: 'pair|normal|9', kind: 'pair', score: 12, who: '小雨' });
+    const p = await openPage(w, h, { seed: '2c-7', start: '#third', query: '&mode=pair', before: `if (!localStorage.getItem('xinzhao-book')) localStorage.setItem('xinzhao-book', ${JSON.stringify(JSON.stringify(book))})` });
+    const check = async () => assert.deepEqual(await p.js(AUDIT), []);
+    const saved = async () => B.read(await p.js('localStorage.getItem("xinzhao-book")'));
+    const fitsIn = () => p.js('[...document.querySelectorAll("#albumBody button")].every(b => !b.offsetWidth || (b.offsetWidth >= 44 && b.offsetHeight >= 44)) && document.getElementById("albumBody").scrollWidth <= document.getElementById("albumBody").clientWidth');
+    /* 页面上的说法与另算的一致 */
+    const agree = async n => {
+      const sum = B.together(B.mates(await saved()).find(m => m.who === '小雨'));
+      assert.equal(sum.count, n);
+      assert.match(await p.text('#albumLean h2'), new RegExp(`^${n} 局合起来`));
+      assert.deepEqual(await p.js('[...document.querySelectorAll("#albumLean .lean li")].map(e => [e.querySelector("b").textContent, ...[...e.querySelectorAll("span")].map(s => s.textContent)])'),
+        ['你 你', '友 小雨'].map((name, i) => { const y = L.say(L.read(sum.rounds[i])); return [name + y.head, ...(y.count ? [y.count + '。', y.why + '。'] : [])]; }));
+      assert.match(await p.text('#albumLean .albumrows'), new RegExp(`各押 ${n * 4} 次：你押中 ${sum.hits[0]} 次，小雨押中 ${sum.hits[1]} 次`));
+      return sum.rounds.map(r => L.read(r).group);
+    };
+    await rushPair(p);
+    assert.match(await p.text('#matesBox'), /记在“小雨”名下.*你坐甲席。/, '接着玩，名字和席位都沿用');
+    assert.equal(await p.text('#leanMore'), '和小雨的 2 局合起来看');
+    await bring(p, '#leanMore'); await check(); await p.shot('150-lean-more');
+    await p.tap('#leanMore button'); await p.settle();
+    await check();
+    assert.ok(await p.js('(() => { const r = document.querySelector("#albumLean h2").getBoundingClientRect(), b = document.getElementById("albumBody").getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom < b.bottom; })()'), '直接翻到合起来看的那段');
+    await agree(2);
+    assert.match(await p.text('#albumLean > p:last-child'), /有 1 局还没说你坐哪一席.*1 局是以前走完的/);
+    assert.equal(await fitsIn(), true);
+    await p.shot('151-lean-over');
+    /* 补上那一局的席位：点一下是甲席，再点一下是乙席，按钮留在手指下 */
+    const seatOf = '[data-reseat="pair|normal|1c-1"]';
+    assert.match(await p.text(seatOf), /还没说你坐哪一席点一下补上/);
+    await bring(p, seatOf); await p.shot('152-reseat');
+    const y = (await p.centre(seatOf))[1];
+    await p.tap(seatOf); await p.settle();
+    assert.match(await p.text(seatOf), /你坐甲席点一下改/);
+    assert.ok(Math.abs((await p.centre(seatOf))[1] - y) < 3, '按钮没有跑开');
+    await p.tap(seatOf); await p.settle();
+    assert.match(await p.text(seatOf), /你坐乙席/);
+    await agree(3);
+    assert.equal(await p.text('#leanMore'), '和小雨的 3 局合起来看', '背后的总结页也跟着改');
+    await bring(p, '#albumLean .lean'); await p.shot('153-lean-three');
+    assert.equal(await fitsIn(), true);
+    await p.tap('#albumClose'); await p.settle();
+    /* 面板里改席位；没写名字就无从合起来 */
+    await bring(p, '[data-mate]'); await p.tap('[data-mate]'); await p.settle();
+    await check(); await p.shot('154-seat-ask');
+    assert.deepEqual(await p.js('[...document.querySelectorAll("#mateSeat button")].map(b => b.getAttribute("aria-pressed"))'), ['true', 'false']);
+    await p.tap('#mateSeat [data-seat="1"]');
+    await p.tap('#mateSave'); await p.settle();
+    assert.match(await p.text('#matesBox'), /你坐乙席。/);
+    await p.reload(); await p.settle();
+    assert.match(await p.text('#matesBox'), /你坐乙席。/);
+    assert.deepEqual((await saved()).games.map(g => g.me), [undefined, 1, 0, 1]);
+    await bring(p, '[data-mate]'); await p.tap('[data-mate]'); await p.settle();
+    await p.js('document.getElementById("mateName").value = ""');
+    await p.tap('#mateSave'); await p.settle();
+    assert.match(await p.text('#matesBox'), /还没写和谁玩的/);
+    assert.equal(await p.text('#leanMore'), '');
+    await bring(p, '.pairup [data-ours]'); await p.tap('.pairup [data-ours]'); await p.settle();
+    assert.match(await p.text('#albumLean'), /写上名字/);
+    await p.tap('#albumTabs button:last-child'); await p.settle();
+    /* 只剩那两局时，两人各认一样，应当看得出来 */
+    assert.deepEqual(await agree(2), ['thing', 'view']);
+    await p.shot('155-lean-clear');
+    await p.close();
+  });
+}

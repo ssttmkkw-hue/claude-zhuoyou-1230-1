@@ -3,7 +3,7 @@
    两人默契另按对方的名字分开收，名字只存在本机和备份里，不写进链接。 */
 (function (root) {
   'use strict';
-  const MOST = 500;
+  const MOST = 500, SEATS = [0, 1];
   const empty = () => ({ games: [], album: {} });
   const kindOf = game => game.far ? 'far' : root.XZDaily.is(game) ? 'day' : game.mode;
   const keyOf = game => [game.mode, game.level, game.seed, ...(game.rush ? ['rush'] : [])].join('|');
@@ -20,7 +20,7 @@
 
   function entryOf(game) {
     const kind = kindOf(game), key = keyOf(game);
-    if (game.mode === 'pair') return { key, kind, score: root.XZPair.total(game), at: game.id, met: metOf(game) };
+    if (game.mode === 'pair') return { key, kind, score: root.XZPair.total(game), at: game.id, met: metOf(game), ...(game.far && { me: game.far.me }) };
     const sums = root.XZGame.totals(game), of = h => sums.find(r => r.seat === h);
     if (kind === 'duo') {
       const [a, b] = root.XZGame.humans(game).map(h => of(h).total);
@@ -31,25 +31,40 @@
   }
 
   /* ---- 两人图鉴 ----
-     每局两人默契另记下：at 是开局时刻（即局号），met 是各轮的词、一起想到的图和聊来的图，who 是对方的名字，没写就没有。 */
-  const metOf = game => game.rounds.map(t => ({ w: t.topic.word, c: root.XZPair.pages(t).filter(x => x.points).map(x => x.card), ...(t.keep && { k: t.keep }) }));
+     每局两人默契另记下：at 是开局时刻（即局号），met 是各轮的词、一起想到的图和聊来的图，who 是对方的名字，没写就没有。
+     met 里的 p 是两席各选了哪四张，写成在九张里的位置，押的那张排第一；词和九张图可由种子重新算出，不必存。
+     me 是手机主人坐哪一席：异地的自然知道，坐在一起的要问过才有。 */
+  const spots = ({ topic, sealed }) => [0, 1].map(s => {
+    const { picks, bet } = sealed[s], at = c => topic.cards.indexOf(c);
+    return [at(bet), ...picks.filter(c => c !== bet).map(at).sort((a, b) => a - b)].join('');
+  });
+  const metOf = game => game.rounds.map(t => ({ w: t.topic.word, c: root.XZPair.pages(t).filter(x => x.points).map(x => x.card), ...(t.keep && { k: t.keep }), p: spots(t) }));
+  const bare = met => met?.map(({ p, ...r }) => r);
   const NAME = 8;
   const nameOf = text => [...String(text ?? '').replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, NAME).join('').trim();
   const paired = g => g.kind === 'pair' || g.kind === 'far';
   /* 这局对应哪条记录。同一题再玩一遍不算；重看同一封回信，选图全都一样，算同一局。 */
   const find = (book, game) => {
     const g = game.mode === 'pair' && book.games.find(x => x.key === keyOf(game));
-    return g && JSON.stringify(g.met) === JSON.stringify(metOf(game)) ? g : null;
+    return g && JSON.stringify(g.met) === JSON.stringify(g.met?.[0].p ? metOf(game) : bare(metOf(game))) ? g : null;
   };
-  const named = (g, who) => { const { who: old, ...rest } = g; return who ? { ...rest, who } : rest; };
+  /* 没有名字就不知道是谁，坐在一起时谁坐哪一席也就无从说起 */
+  const named = (g, who) => {
+    const { who: old, me, ...rest } = g, seat = (who || g.kind === 'far') && SEATS.includes(me) ? { me } : {};
+    return who ? { ...rest, ...seat, who } : { ...rest, ...seat };
+  };
+  const seated = (g, me) => { const { me: old, ...rest } = g; return SEATS.includes(me) ? { ...rest, me } : rest; };
   /* 把一局记到某人名下；把一个人名下的全部改名，改成已有的名字就并到一起 */
   const assign = (book, key, who) => ({ ...book, games: book.games.map(g => g.key === key && paired(g) ? named(g, nameOf(who)) : g) });
+  /* 记下坐在一起的这局里，手机主人坐哪一席；me 不是 0 或 1 就算不知道 */
+  const seat = (book, key, me) => ({ ...book, games: book.games.map(g => g.key === key && g.kind === 'pair' && g.who ? seated(g, me) : g) });
   const rename = (book, from, to) => ({ ...book, games: book.games.map(g => paired(g) && (g.who || '') === from ? named(g, nameOf(to)) : g) });
   /* 坐在一起刚玩过，接着再开一局，多半还是同一个人。隔了三小时以上就不猜。 */
   const NEAR = 3 * 36e5;
-  function carry(book, game) {
+  const carry = (book, game) => before(book, game)?.who || '';
+  function before(book, game) {
     const last = book.games.filter(g => g.kind === 'pair').at(-1), gap = parseInt(game.id, 36) - parseInt(last?.at, 36);
-    return !game.far && last?.who && gap >= 0 && gap < NEAR ? last.who : '';
+    return !game.far && last?.who && gap >= 0 && gap < NEAR ? last : null;
   }
   /* 每个人一份，最近玩过的在前。cards 按第一次想到一处的先后，后面跟着各次的词和日期。
      blank 是升级前走完的局，只有分数，没记下是哪几张。 */
@@ -69,6 +84,38 @@
     }
     return [...all.values()].reverse().map(m => ({ ...m, cards: [...m.cards].map(([card, times]) => ({ card, times })) }));
   }
+  /* 从记下的位置还原各轮两人的选图：[{ word, cards, hands: [{ picks, bet }, …] }]。
+     没记下的，或和种子算出的题对不上的（图库改过、备份被动过），返回 null。 */
+  const opened = new Map();
+  function hands(g) {
+    const id = JSON.stringify([g.key, g.met]);
+    if (!opened.has(id)) opened.set(id, g.met?.every(r => r.p) ? restoreHands(g) : null);
+    return opened.get(id);
+  }
+  function restoreHands(g) {
+    let topics;
+    try { topics = root.XZPair.topicsOf(g.key.split('|')[2]); } catch { return null; }
+    const list = topics.map(({ word, cards }, i) => ({ word, cards, hands: g.met[i].p.map(p => ({ picks: [...p].map(n => cards[n]), bet: cards[p[0]] })) }));
+    const fits = ({ word, hands: [a, b] }, { w, c }) => word === w && a.picks.filter(x => b.picks.includes(x)).sort().join() === c.slice().sort().join();
+    return list.every((t, i) => fits(t, g.met[i])) ? list : null;
+  }
+  /* 把和一个人的几局合起来：手机主人与对方各自的选图，和各押中几次。
+     count 是用上的局数；unseated 是不知道手机主人坐哪一席的；unknown 是没记下选图的旧局。 */
+  function together({ games }) {
+    const sum = { count: 0, unseated: 0, unknown: 0, rounds: [[], []], hits: [0, 0] };
+    for (const g of games) {
+      const list = hands(g);
+      if (!list) { sum.unknown++; continue; }
+      if (!SEATS.includes(g.me)) { sum.unseated++; continue; }
+      sum.count++;
+      for (const { word, cards, hands: both } of list) [g.me, 1 - g.me].forEach((s, i) => {
+        sum.rounds[i].push({ word, cards, picks: both[s].picks });
+        if (both[1 - s].picks.includes(both[s].bet)) sum.hits[i]++;
+      });
+    }
+    return sum;
+  }
+
   /* 最合拍的一类词：至少两类各玩过三轮，而且分得出高下才说 */
   function closest({ themes }) {
     const list = themes.filter(t => t.rounds >= 3).map(t => ({ name: t.name, mean: t.hits / t.rounds })).sort((a, b) => b.mean - a.mean);
@@ -76,8 +123,8 @@
   }
 
   /* 返回新的记录、这局新收的图；counted 为假表示这题以前记过，什么都没改 */
-  function add(book, game, who = '') {
-    const entry = named(entryOf(game), nameOf(who));
+  function add(book, game, who = '', me = null) {
+    const made = entryOf(game), entry = named(made.kind === 'pair' ? seated(made, me) : made, nameOf(who));
     if (book.games.some(g => g.key === entry.key)) return { book, fresh: [], counted: false };
     const album = { ...book.album }, fresh = [];
     for (const { card, word } of matched(game)) {
@@ -96,10 +143,11 @@
       && ['solo', 'duo', 'pair', 'far', 'day'].includes(g.kind) && (g.kind !== 'day' || root.XZDaily.valid(g)) && (g.kind !== 'solo' || Object.hasOwn(root.XZAI.LEVELS, g.level)));
     const words = new Set(root.XZWords.map(w => w.word)), art = c => Object.hasOwn(root.XZFeatures, c);
     const sound = m => Array.isArray(m) && m.length === 4 && m.every(r => r && words.has(r.w) && Array.isArray(r.c) && r.c.length <= 4 && r.c.every(art) && (r.k === undefined || art(r.k)));
+    const placed = r => Array.isArray(r.p) && r.p.length === 2 && r.p.every(p => typeof p === 'string' && /^[0-8]{4}$/.test(p) && new Set(p).size === 4);
     book.games = book.games.map(g => {
       if (!paired(g)) return g;
-      const { at, met, who, ...rest } = g;
-      return named({ ...rest, ...(/^[0-9a-z]{1,9}$/.test(at) && sound(met) && { at, met }) }, nameOf(who));
+      const { at, met, who, me, ...rest } = g;
+      return named({ ...rest, ...(/^[0-9a-z]{1,9}$/.test(at) && sound(met) && { at, met: met.every(placed) ? met : bare(met) }), ...(SEATS.includes(me) && { me }) }, nameOf(who));
     });
     for (const card of Object.keys(root.XZFeatures)) {
       const got = d?.album?.[card];
@@ -160,5 +208,5 @@
     return { book: { games, album }, games: games.length - Math.min(mine.games.length, MOST), cards: Object.keys(album).length - Object.keys(mine.album).length };
   }
 
-  root.XZRecord = { empty, add, read, summary, byWord, keyOf, find, nameOf, NAME, assign, rename, carry, mates, closest, backup, restore, merge };
+  root.XZRecord = { empty, add, read, summary, byWord, keyOf, find, nameOf, NAME, assign, seat, rename, carry, before, mates, hands, together, closest, backup, restore, merge };
 })(globalThis);

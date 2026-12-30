@@ -1,5 +1,5 @@
 /* 默契称号的依据：乱选的分布用精确概率算，再让几种替身两两组队，看各得多少分。
-   运行：node tools/pairs.js [每册局数，默认 400]；后面加 lean 看“从哪儿想起”判得准不准
+   运行：node tools/pairs.js [每册局数，默认 400]；后面加 lean 看“从哪儿想起”判得准不准，lean 5 是五局合起来看
    替身的每张图得分＝看法×(1−杂念)＋杂念，杂念是各人各图独立的随机数。它们只是参照，不等于真人。 */
 'use strict';
 for (const f of ['rules', 'features', 'data', 'ai', 'deal', 'game', 'pair', 'lean']) require(`../js/${f}.js`);
@@ -47,8 +47,16 @@ const LEANERS = {
   '只认物件，杂念五成': only('thing', .5), '只认感觉，杂念五成': only('mood', .5), '只认摆法，杂念五成': only('view', .5),
   '偏物件，杂念五成': view(1, .5), '偏感觉，杂念五成': view(2, .5), '偏摆法，杂念五成': view(3, .5)
 };
-function leanings(who, n) {
+/* games：把同一个人的几局合起来看，只统计甲席 */
+function leanings(who, n, games = 1) {
   const got = { thing: 0, mood: 0, view: 0, null: 0 };
+  if (games > 1) {
+    for (let i = 0; i < n; i++) {
+      const rounds = Array.from({ length: games }, (_, k) => play(`${(i + k) % 3 + 1}c-${i * games + k}`, [who, who]).rounds).flat();
+      got[globalThis.XZLean.read(rounds.map(t => ({ word: t.topic.word, cards: t.topic.cards, picks: t.sealed[0].picks }))).group] += 1 / n;
+    }
+    return got;
+  }
   for (const b of [1, 2, 3]) for (let i = 0; i < n; i++) for (const { group } of globalThis.XZLean.ofGame(play(`${b}c-${i}`, [who, who]))) got[group] += 1 / (n * 6);
   return got;
 }
@@ -58,7 +66,7 @@ if (require.main === module) {
   const n = Number(process.argv[2]) || 400, pct = x => `${(x * 100).toFixed(1)}%`.padStart(6);
   if (process.argv[3] === 'lean') {
     console.log('判成物件 | 感觉 | 摆法 | 看不出');
-    for (const [name, who] of Object.entries(LEANERS)) console.log(Object.values(leanings(who, n)).map(pct).join(' '), name);
+    for (const [name, who] of Object.entries(LEANERS)) console.log(Object.values(leanings(who, n, Number(process.argv[4]) || 1)).map(pct).join(' '), name);
     process.exit();
   }
   console.log('乱选得到至少这么多分的机会');

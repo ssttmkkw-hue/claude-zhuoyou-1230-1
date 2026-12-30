@@ -150,3 +150,55 @@ test('成绩图片：星数对得上，不露词和图，二维码是同一局�
     assert.equal(XZCard.score(g, { result, url: url + 'x'.repeat(60) }).coded, false);
   }
 });
+
+test('几局合起来看：两人的选图和押中次数从战绩还原，坐哪一席、异地、备份都对得上', () => {
+  const far = { me: 1, code: '', hands: [] };
+  const games = [play('1c-1', [2, 1, 0, 3]), play('t1e-2', [1, 1, 1, 1], { id: idAt(1) }), { ...play('3c-3', [4, 0, 2, 0], { id: idAt(2) }), far }];
+  let book = B.empty();
+  for (const g of games) book = B.add(book, g, '小雨').book;
+  const of = b => B.together(B.mates(b).find(m => m.who === '小雨'));
+  assert.equal(book.games[2].me, 1, '异地局自己知道坐哪席');
+  assert.deepEqual([of(book).count, of(book).unseated], [1, 2]);
+  book = B.seat(B.seat(book, book.games[0].key, 0), book.games[1].key, 1);
+  assert.equal(B.seat(book, book.games[2].key, 0).games[2].me, 1, '异地的不能改');
+  const want = seatOf => games.flatMap((g, i) => g.rounds.map(t => ({ word: t.topic.word, cards: t.topic.cards, picks: t.sealed[seatOf(i)].picks.slice().sort() })));
+  const sorted = list => list.map(r => ({ ...r, picks: r.picks.slice().sort() }));
+  const check = b => {
+    const sum = of(b), me = [0, 1, 1];
+    assert.equal(sum.count, 3);
+    assert.deepEqual(sorted(sum.rounds[0]), want(i => me[i]));
+    assert.deepEqual(sorted(sum.rounds[1]), want(i => 1 - me[i]));
+    assert.deepEqual(sum.hits, [0, 1].map(k => games.reduce((n, g, i) => n + g.rounds.filter(t => { const s = k ? 1 - me[i] : me[i]; return t.sealed[1 - s].picks.includes(t.sealed[s].bet); }).length, 0)));
+  };
+  check(book);
+  check(B.read(JSON.stringify(book)));
+  check(B.restore(B.backup(book)));
+  check(B.merge(B.empty(), book).book);
+  /* 改名后还在；清掉名字就不知道谁坐哪席 */
+  assert.deepEqual(B.mates(B.rename(book, '小雨', '阿青')).map(m => B.together(m).count), [3]);
+  assert.deepEqual(B.rename(book, '小雨', '').games.map(g => g.me), [undefined, undefined, 1]);
+  /* 接着玩沿用名字和席位 */
+  assert.equal(B.before(B.assign(book, 'none', ''), { id: idAt(2) }).me, 1);
+  const next = B.add(book, play('1c-9', [1, 1, 1, 1], { id: idAt(3) }), '小雨', 1).book.games.at(-1);
+  assert.equal(next.me, 1);
+  assert.ok(!('me' in B.add(book, play('1c-9', [1, 1, 1, 1]), '', 1).book.games.at(-1)));
+});
+
+test('几局合起来看：旧战绩没记选图照常能读、能认出；记坏了或和题目对不上的不算', () => {
+  const g = play('2c-4', [2, 2, 1, 2]), book = B.seat(B.add(B.empty(), g, '小雨').book, 'pair|normal|2c-4', 0);
+  const change = f => { const d = JSON.parse(JSON.stringify(book)); f(d.games[0]); return B.read(JSON.stringify(d)); };
+  const count = b => { const s = B.together(B.mates(b)[0]); return [s.count, s.unseated, s.unknown]; };
+  assert.deepEqual(count(book), [1, 0, 0]);
+  const old = change(x => { x.met.forEach(r => { delete r.p; }); });
+  assert.deepEqual(count(old), [0, 0, 1]);
+  assert.equal(B.find(old, g).who, '小雨', '升级前记的，重看仍认得是同一局');
+  assert.equal(B.find(old, play('2c-4', [1, 2, 1, 2])), null);
+  for (const p of ['x', ['0123'], ['0123', '0129'], ['0123', '0012'], [1234, '0123'], ['0123', '<b>1']]) {
+    const bad = change(x => { x.met[1].p = p; });
+    assert.deepEqual(count(bad), [0, 0, 1], JSON.stringify(p));
+    assert.equal(bad.games[0].met.length, 4, '一起想到的图留下');
+  }
+  assert.deepEqual(count(change(x => { x.met[0].p = ['0123', '5678']; })), [0, 0, 1], '和一起想到的图对不上');
+  assert.deepEqual(count(change(x => { x.met.reverse(); })), [0, 0, 1], '词的次序对不上');
+  assert.deepEqual(count(change(x => { x.me = 7; })), [0, 1, 0]);
+});

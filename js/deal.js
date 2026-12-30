@@ -24,14 +24,15 @@
   }
 
   /* 种子写成“t1-数字”到“t4-数字”的是主题局，返回第几个主题（从 0 数起），不是则为 -1。
-     数字前的字母是第几版九宫格：没有字母的用各册的；“t3b-”是“奇遇”单独配的；“tNc-”用上了第三册的增页，“tNd-”用上了三册的增页，新局都是它。旧链接不变。 */
+     数字前的字母是第几版九宫格：没有字母的用各册的；“t3b-”是“奇遇”单独配的；“tNc-”用上了第三册的增页，“tNd-”用上了三册的增页；“t1e-”是“人与人”单独配的。新局用 newest 给的那一版，旧链接不变。 */
   const themeOf = seed => {
-    const [, no, own] = /^t([1-4])([bcd]?)-\d+$/.exec(seed) || [];
-    return no && (own !== 'b' || root.XZThemes[no - 1].grids) ? no - 1 : -1;
+    const [, no, own] = /^t([1-4])([bcde]?)-\d+$/.exec(seed) || [];
+    return no && (own !== 'b' || root.XZThemes[no - 1].grids) && (own !== 'e' || root.XZThemes[no - 1].even) ? no - 1 : -1;
   };
+  const newest = theme => `t${theme + 1}${root.XZThemes[theme].even ? 'e' : 'd'}`;
   function gridsOf(seed) {
     const theme = root.XZThemes[themeOf(seed)], own = seed[2];
-    return own === 'b' ? theme.grids : own === 'c' ? theme.grown || root.XZBooks.map(b => b.grown)
+    return own === 'e' ? theme.even : own === 'b' ? theme.grids : own === 'c' ? theme.grown || root.XZBooks.map(b => b.grown)
       : own === 'd' ? theme.full || root.XZBooks.map(b => b.full) : root.XZBooks.map(b => b.tuned);
   }
   /* 第几册（从 0 数起）。“1b-数字”“2b-数字”是前两册调平后的路线，“2-数字”是第二册原来的，“3-数字”是第三册，“3b-数字”是第三册加了增页的，“1c-数字”到“3c-数字”是第 17 轮三册都有增页的，
@@ -72,7 +73,7 @@
   function stampOf(seed, tag) {
     const theme = themeOf(seed), marks = cards => Object.fromEntries(cards.map(c => [c, root.XZFeatures[c]]));
     /* 增页出现以前的种子只认最初的一百零八张，指纹才不会变 */
-    if (theme >= 0) return chance(JSON.stringify([tag, root.XZThemes[theme].words, root.XZWords, marks(root.XZBooks.flatMap(b => b.pools['cd'.indexOf(seed[2]) + 2])), gridsOf(seed)]));
+    if (theme >= 0) return chance(JSON.stringify([tag, root.XZThemes[theme].words, root.XZWords, marks(root.XZBooks.flatMap(b => b.pools[Math.min(3, 'cde'.indexOf(seed[2]) + 2)])), gridsOf(seed)]));
     const { words, pools } = root.XZBooks[bookOf(seed)];
     return chance(JSON.stringify([tag, words, marks(pools[editionOf(seed)]), routesOf(seed)]));
   }
@@ -93,7 +94,7 @@
         + seen(recent, cards), 0);
       let best = null, least = Infinity;
       for (let i = 0; i < 160 && (i < 40 || least >= 40); i++) {
-        const seed = `t${theme + 1}d-${roll()}`, n = cost(topicsOf(seed));
+        const seed = `${newest(theme)}-${roll()}`, n = cost(topicsOf(seed));
         if (n < least) [best, least] = [seed, n];
       }
       return best;

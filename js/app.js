@@ -154,7 +154,7 @@
   readBook();
   function file() {
     readBook();
-    const r = XZRecord.add(book, game, pair() ? XZRecord.carry(book, game) : '');
+    const last = pair() ? XZRecord.before(book, game) : null, r = XZRecord.add(book, game, last?.who, last?.me);
     book = r.book;
     filed = { id: game.id, ...r };
     if (r.counted) writeBook();
@@ -936,14 +936,20 @@
     return sum <= mean ? `${base}。` : `${base}；能到 ${sum} 分的，一百对里${of < 1 ? '不到一对' : `约 ${Math.round(of)} 对`}。`;
   }
 
-  /* 各人这局多半从哪儿想起，举一张图作证 */
+  /* 某人多半从哪儿想起，举一张图作证。name 已带好标记 */
+  const leanRow = (read, name) => {
+    const { head, count, why } = XZLean.say(read);
+    return `<li>${count ? XZArt(read.proof.card) : ''}<div><b>${name}${head}</b>${count ? `<span>${count}。</span><span>${why}。</span>` : ''}</div></li>`;
+  };
   function leanBox() {
     const both = XZLean.ofGame(game), line = XZLean.together(both);
-    const rows = (far() ? [game.far.me, 1 - game.far.me] : [0, 1]).map(s => {
-      const { head, count, why } = XZLean.say(both[s]);
-      return `<li>${count ? XZArt(both[s].proof.card) : ''}<div><b>${badge(s)} ${seatName(s)}${head}</b>${count ? `<span>${count}。</span><span>${why}。</span>` : ''}</div></li>`;
-    }).join('');
-    return `<section id="lean"><h2>这局各从哪儿想起</h2><ul class="lean">${rows}</ul><p class="soft">${line}只按这四轮和画上的标注粗算，换几个词可能就不一样。</p></section>`;
+    const rows = (far() ? [game.far.me, 1 - game.far.me] : [0, 1]).map(s => leanRow(both[s], `${badge(s)} ${seatName(s)}`)).join('');
+    return `<section id="lean"><h2>这局各从哪儿想起</h2><ul class="lean">${rows}</ul><p class="soft">${line}只按这四轮和画上的标注粗算，换几个词可能就不一样。</p>${leanMore()}</section>`;
+  }
+  /* 和同一个人玩过几局，可以去图鉴里合起来看 */
+  function leanMore() {
+    const who = mateNow(), n = who ? XZRecord.together(matesOf(who)).count : 0;
+    return `<div id="leanMore">${n > 1 ? `<button type="button" class="quiet" data-ours="lean">和${esc(who)}的 ${n} 局合起来看</button>` : ''}</div>`;
   }
 
   function renderPairResult(at) {
@@ -989,18 +995,22 @@
   /* 总结里的一块：做图片、写名字、翻两人图鉴 */
   function matesBox() {
     const entry = entryNow(), who = mateNow(), got = entry && matesOf(who).cards.length;
-    return `<div class="share" id="matesBox"><button type="button" id="posterOpen">做成图片，发给朋友</button>${entry ? `<p>${who ? `这局记在“${esc(who)}”名下，` : '还没写和谁玩的，'}两人图鉴里一起收了 ${got} 张。</p>
+    return `<div class="share" id="matesBox"><button type="button" id="posterOpen">做成图片，发给朋友</button>${entry ? `<p>${who ? `这局记在“${esc(who)}”名下，` : '还没写和谁玩的，'}两人图鉴里一起收了 ${got} 张。${who && !far() ? seatLine(entry) : ''}</p>
       <div class="pairup"><button type="button" data-mate>${who ? '换个名字' : '写上名字'}</button><button type="button" data-ours>翻两人图鉴</button></div>` : '<p>这一题以前记过，两人图鉴里不重复收。</p>'}</div>`;
   }
 
+  const seatLine = g => SEATS.includes(g.me) ? `你坐${'甲乙'[g.me]}席。` : '还没说你坐哪一席。';
   /* 面板问的是哪一处：{ key } 是一局，{ from } 是把一个人名下的全部改名 */
-  let naming = null;
+  let naming = null, mySeat = null;   // mySeat：坐在一起的这局里，手机主人坐哪一席
   function openMate(target) {
     naming = target;
     readBook();
     const old = target.key ? mateNow() : target.from, known = XZRecord.mates(book).map(m => m.who).filter(w => w && w !== old);
     $('mateTitle').textContent = target.key ? '这局和谁玩的' : old ? `给“${old}”改名` : '没写名字的都记给谁';
     $('mateNote').textContent = `${target.key ? '同一个人的图收在一起。' : '改成已有的名字，两份就并到一起。'}名字只留在这部手机、你做的图片和备份文字里。`;
+    mySeat = target.key ? entryNow()?.me ?? null : null;
+    $('mateSeat').hidden = !target.key || far();
+    showSeat();
     $('mateList').hidden = !known.length;
     $('mateList').innerHTML = known.map(w => `<button type="button">${esc(w)}</button>`).join('');
     $('mateName').value = old;
@@ -1008,15 +1018,29 @@
     open($('mate'));
     if (!known.length) $('mateName').focus();
   }
+  function showSeat() {
+    for (const b of $('mateSeat').querySelectorAll('button')) b.setAttribute('aria-pressed', Number(b.dataset.seat) === mySeat);
+  }
+  $('mateSeat').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    mySeat = mySeat === Number(b.dataset.seat) ? null : Number(b.dataset.seat);
+    showSeat();
+  });
   function nameMate(text) {
     readBook();
     const who = XZRecord.nameOf(text);
-    book = naming.key ? XZRecord.assign(book, naming.key, who) : XZRecord.rename(book, naming.from, who);
+    book = naming.key ? XZRecord.seat(XZRecord.assign(book, naming.key, who), naming.key, mySeat) : XZRecord.rename(book, naming.from, who);
     writeBook();
     $('mate').close();
     if ($('album').open) { shelfMate = who; renderAlbum(); }
-    if ($('matesBox')) $('matesBox').outerHTML = matesBox();
+    refreshMates();
     if ($('poster').open) drawPoster();
+  }
+  /* 图鉴或面板里改过名字、席位，背后总结页的说法跟着改 */
+  function refreshMates() {
+    if ($('matesBox')) $('matesBox').outerHTML = matesBox();
+    if ($('leanMore')) $('leanMore').outerHTML = leanMore();
   }
   $('mateForm').addEventListener('submit', e => { e.preventDefault(); nameMate($('mateName').value); });
   $('mateList').addEventListener('click', e => { if (e.target.closest('button')) nameMate(e.target.textContent); });
@@ -1126,7 +1150,7 @@
 
   let leafing = -1;         // 图鉴正翻到哪个主题，-1 是全部
   let ours = false, shelfMate = null;   // 是否在翻两人图鉴；翻的是和谁的那份
-  function openAlbum(at = -1, mate = null) {
+  function openAlbum(at = -1, mate = null, spot = '') {
     leafing = at;
     ours = mate !== null;
     shelfMate = mate;
@@ -1135,6 +1159,7 @@
     resetBackup();
     open($('album'));
     $('albumBody').scrollTop = 0;
+    if (spot) $(spot).scrollIntoView();
   }
   function renderAlbum() {
     const rows = XZRecord.summary(book, leafing), cards = Object.keys(XZFeatures), got = Object.keys(book.album).length;
@@ -1144,6 +1169,7 @@
     $('bookMine').setAttribute('aria-pressed', !ours);
     $('bookOurs').setAttribute('aria-pressed', ours);
     $('mateRename').hidden = $('albumTabs').hidden = true;
+    $('albumLean').innerHTML = '';
     $('albumClear').hidden = !book.games.length && !got;
     $('albumClear').textContent = '清空战绩与图鉴';
     $('albumClear').dataset.sure = '';
@@ -1178,11 +1204,40 @@
     $('albumRecord').textContent = m.who ? `和${m.who}的 ${m.games.length} 局` : `没写名字的 ${m.games.length} 局`;
     $('albumRows').innerHTML = `<li><b>一起想到 ${m.cards.length} 张不同的图</b><span>最高 ${Math.max(...scores)} 分，平均 ${Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)} 分${m.blank ? `。其中 ${m.blank} 局是以前走完的，没记下是哪几张` : ''}</span></li>`
       + (best ? `<li><b>最合拍的是“${best.name}”</b><span>平均每轮 ${best.mean.toFixed(1)} 张想到一处；两人都闭着眼选，约 ${luck} 张</span></li>` : '')
-      + m.games.slice(-10).reverse().map(g => `<li><b>${g.score} 分，${XZPair.title(g.score)}</b><span>${[g.at && dateOf(g.at), g.kind === 'far' ? '异地' : '坐在一起', g.met?.map(r => r.w).join('、')].filter(Boolean).join('，')}</span></li>`).join('')
+      + m.games.slice().reverse().filter((g, i) => i < 10 || unseated(g)).map(g => `<li><b>${g.score} 分，${XZPair.title(g.score)}</b><span>${[g.at && dateOf(g.at), g.kind === 'far' ? '异地' : '坐在一起', g.met?.map(r => r.w).join('、')].filter(Boolean).join('，')}</span>${canSeat(g) ? `<button type="button" data-reseat="${esc(g.key)}">${seatLine(g).slice(0, -1)}<i>${unseated(g) ? '点一下补上' : '点一下改'}</i></button>` : ''}</li>`).join('')
       + (m.games.length > 10 ? '<li><span>只列最近 10 局，图和分数都按全部算。</span></li>' : '');
+    $('albumLean').innerHTML = leanOver(m);
     $('mateRename').hidden = false;
     $('mateRename').textContent = m.who ? '改名或并到别人名下' : '给这些局写上名字';
   }
+  /* 坐在一起、写了名字、记下了选图的局，才用得着问坐哪一席 */
+  const canSeat = g => g.kind === 'pair' && !!g.who && !!XZRecord.hands(g);
+  const unseated = g => canSeat(g) && !SEATS.includes(g.me);
+  /* 几局合起来看：两人各从哪儿想起，各押中几次 */
+  function leanOver(m) {
+    const sum = XZRecord.together(m), who = esc(m.who), n = sum.count;
+    if (!m.who) return m.games.some(XZRecord.hands) ? '<h2>各从哪儿想起</h2><p class="note">写上名字、说好你坐哪一席，就能把几局合起来看。</p>' : '';
+    const left = [sum.unseated && `有 ${sum.unseated} 局还没说你坐哪一席，在下面那一局里点一下就能补上`, sum.unknown && `${sum.unknown} 局是以前走完的，没记下选图`].filter(Boolean).join('；');
+    if (n < 2) return `<h2>各从哪儿想起</h2><p class="note">${n || !sum.unseated ? '再走完一两局，就能把几局合起来看。' : ''}${left && `${left}。`}</p>`;
+    const both = sum.rounds.map(r => XZLean.read(r)), bets = n * XZPair.ROUNDS;
+    return `<h2>${n} 局合起来，各从哪儿想起</h2><ul class="lean">${leanRow(both[0], '<i class="badge s0">你</i> 你')}${leanRow(both[1], `<i class="badge s1">友</i> ${who}`)}</ul>
+      <p class="note">${XZLean.together(both)}只按选过的图和画上的标注粗算。</p>
+      <ul class="albumrows"><li><b>各押 ${bets} 次：你押中 ${sum.hits[0]} 次，${who}押中 ${sum.hits[1]} 次</b><span>押中，就是押的那张对方也选了。闭着眼押，约中 ${Math.round(bets * XZPair.PICKS / 9)} 次</span></li></ul>${left && `<p class="note">${left}。</p>`}`;
+  }
+  $('albumRows').addEventListener('click', e => {
+    const b = e.target.closest('[data-reseat]');
+    if (!b) return;
+    readBook();
+    const key = b.dataset.reseat, top = b.getBoundingClientRect().top, g = book.games.find(x => x.key === key);
+    if (!g) return renderAlbum();
+    book = XZRecord.seat(book, key, g.me === 0 ? 1 : 0);
+    writeBook();
+    renderAlbum();
+    refreshMates();
+    /* 上面那段长短会变，让手指下的按钮留在原处 */
+    const now = [...$('albumRows').querySelectorAll('[data-reseat]')].find(x => x.dataset.reseat === key);
+    if (now) { $('albumBody').scrollTop += now.getBoundingClientRect().top - top; now.focus({ preventScroll: true }); }
+  });
   $('mateRename').addEventListener('click', () => openMate({ from: shelfMate }));
   for (const [id, on] of [['bookMine', false], ['bookOurs', true]]) $(id).addEventListener('click', () => {
     ours = on;
@@ -1745,7 +1800,7 @@
     if (tile) return openChat(tile.dataset.talk);
     if (e.target.closest('[data-why]')) return showWhys(!whys);
     if (e.target.closest('[data-album]')) return openAlbum(themeNow());
-    if (e.target.closest('[data-ours]')) return openAlbum(-1, mateNow());
+    if (e.target.closest('[data-ours]')) return openAlbum(-1, mateNow(), e.target.closest('[data-ours="lean"]') ? 'albumLean' : '');
     if (e.target.closest('[data-mate]')) return openMate({ key: entryNow().key });
     if (e.target.id === 'posterOpen') return openPoster();
     if (e.target.id === 'farSend') return navigator.share({ text: outText() }).catch(() => { /* 取消了 */ });

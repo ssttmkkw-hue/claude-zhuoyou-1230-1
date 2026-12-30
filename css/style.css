@@ -315,7 +315,7 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .leaf figure { margin: 0; text-align: center; font-size: 12px; } .leaf svg { height: auto; aspect-ratio: 4 / 5; border-radius: 4px; }
 .lean { display: grid; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }
 .lean li { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--raised); } .lean svg { flex: none; width: 64px; height: 80px; border-radius: 4px; }
-.lean b { display: flex; align-items: center; gap: 6px; font-size: 16px; } .lean span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.5; }
+.lean b { display: flex; align-items: center; gap: 6px; font-size: 16px; } .lean span { display: block; text-wrap: pretty; margin-top: 4px; font-size: 14px; line-height: 1.5; }
 .leaf figcaption { margin-top: 3px; white-space: nowrap; } .leaf .kept svg { outline: 2px dashed var(--soft); outline-offset: -2px; }
 
 /* 异地默契与图鉴 */
@@ -357,6 +357,10 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 #mate .soft { margin: 4px 0 12px; font-size: 14px; color: var(--soft); }
 .mates { display: flex; flex-wrap: wrap; gap: 8px; max-height: 30vh; overflow-y: auto; margin-bottom: 12px; }
 .mates button { padding: 0 14px; border-radius: 22px; background: var(--raised); font-size: 16px; }
+.seatask { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; } .seatask[hidden] { display: none; }
+.seatask button { flex: 1; min-height: 44px; border-radius: 8px; font-size: 16px; background: var(--raised); } .seatask [aria-pressed="true"] { font-weight: 700; box-shadow: inset 0 0 0 2px var(--mark); }
+.seatask [aria-pressed="true"]::before { content: "✓ "; color: var(--mark); }
+#albumLean .albumrows { margin: 0; } .albumrows [data-reseat] { min-height: 44px; margin: 4px 0 -4px; padding: 0; font-size: 14px; background: none; } .albumrows [data-reseat] i { margin-left: 8px; font-style: normal; text-decoration: underline; text-underline-offset: 3px; color: var(--mark); }
 #mateName { width: 100%; min-height: 48px; margin-bottom: 12px; padding: 0 12px; font: inherit; font-size: 17px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: none; }
 #mateName::placeholder { color: var(--soft); opacity: 1; } #mateBack { padding: 0 20px; }
 .posterart { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }

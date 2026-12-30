@@ -147,6 +147,7 @@
     <p class="caption" id="albumNote" aria-live="polite"></p>
     <div class="albumbody" id="albumBody">
       <div class="albumgrid" id="albumGrid"></div>
+      <section id="albumLean"></section>
       <h2 id="albumRecord">战绩</h2>
       <ul class="albumrows" id="albumRows"></ul>
       <button type="button" class="quiet" id="mateRename" hidden></button>
@@ -169,6 +170,7 @@
 <dialog id="mate" aria-labelledby="mateTitle">
   <h2 id="mateTitle"></h2>
   <p class="soft" id="mateNote"></p>
+  <div class="seatask" id="mateSeat" role="group" aria-label="这局你坐哪一席"><span>这局你坐</span><button type="button" data-seat="0">甲席</button><button type="button" data-seat="1">乙席</button></div>
   <div class="mates" id="mateList" role="group" aria-label="写过的名字"></div>
   <form id="mateForm">
     <input id="mateName" aria-label="对方的名字" placeholder="对方的名字，最多 8 个字" autocomplete="off" spellcheck="false" enterkeyhint="done">

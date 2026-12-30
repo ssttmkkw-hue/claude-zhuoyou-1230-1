@@ -30,6 +30,17 @@ test('从哪儿想起：只认一样的看得出来，乱选的多半不下结�
   assert.ok(leanings(LEANERS['乱选'], 100).null > .8);
 });
 
+test('从哪儿想起：几局合起来看，有偏向的更认得出，没偏向的更少误判；只有一局时和单看一样', () => {
+  for (const name of ['偏感觉，杂念五成', '偏摆法，杂念五成']) {
+    const g = name[1] === '感' ? 'mood' : 'view', one = leanings(LEANERS[name], 100)[g], five = leanings(LEANERS[name], 120, 5)[g];
+    assert.ok(five > one + .1, `${name} ${one} → ${five}`);
+  }
+  for (const name of ['乱选', '三样都看，杂念五成']) {
+    const one = leanings(LEANERS[name], 100).null, five = leanings(LEANERS[name], 120, 5).null;
+    assert.ok(five > one, `${name} ${one} → ${five}`);
+  }
+});
+
 test('从哪儿想起：全都沾边或全不沾边时不判；两人放在一起的话分四种', () => {
   const word = XZWords[0].word, cards = Object.keys(XZFeatures).filter(c => ['thing', 'mood', 'view'].every(g => !near(word, c, g))).slice(0, 9);
   assert.ok(cards.length > 4);

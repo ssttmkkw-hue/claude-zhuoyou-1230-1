@@ -203,5 +203,5 @@
     } catch { return null; }
   }
 
-  root.XZPair = { ROUNDS, PICKS, MOST, LUCK, create, act, stage, actor, humans, isHuman, current, canSkip, pages, open, points, total, title, odds, TITLES, hosting, letter, decode, pack, unpack };
+  root.XZPair = { ROUNDS, PICKS, MOST, LUCK, topicsOf, create, act, stage, actor, humans, isHuman, current, canSkip, pages, open, points, total, title, odds, TITLES, hosting, letter, decode, pack, unpack };
 })(globalThis);
