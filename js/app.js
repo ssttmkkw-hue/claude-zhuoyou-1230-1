@@ -673,14 +673,16 @@
     const alone = who.length === 1, bots = who.filter(s => !G.isHuman(game, s));
     const { used, mains } = XZVoices.share(bots.map(s => XZAI.ranked(word, card, s)));
     const lines = SEATS.filter(s => !G.isHuman(game, s) && (alone || who.includes(s))).map(s => {
-      const { found, seen } = XZAI.outlook(word, card, s);
+      const { found, seen } = XZAI.outlook(word, card, s), mine = table.round.picks[s];
+      /* 这一席这一轮第几次开口：选了的按自己的勾选数，没选的按牌位数，挨着的不会同一个腔调 */
+      const turn = mine.includes(card) ? mine.indexOf(card) : table.topic.cards.filter(c => !mine.includes(c)).indexOf(card);
       if (who.includes(s)) {
-        if (XZAI.quirky(word, card, s, table.round.picks[s], game.level)) return `${seatName(s)}一见${XZAI.SOFT[s].name}就心软，明知和“${word}”不太像也选了`;
+        if (XZAI.quirky(word, card, s, mine, game.level)) return seatName(s) + XZVoices.melt(s, word, turn);
         const hits = XZAI.ranked(word, card, s);
-        return seatName(s) + (hits.length ? XZVoices.tell(s, word, card, XZAI.favourite(s), hits, used, mains[bots.indexOf(s)]) : '没有把握，挑了最接近的');
+        return seatName(s) + (hits.length ? XZVoices.tell(s, word, card, XZAI.favourite(s), hits, used, mains[bots.indexOf(s)], turn) : '没有把握，挑了最接近的');
       }
-      if (!found.length) return seatName(s) + XZVoices.blank(s, word, seen);
-      return `${seatName(s)}也留意到${found.join('、')}，${XZAI.nearMiss(word, card, s, game.level) ? '动了心，但有更想选的' : '觉得有点像，没敢选'}`;
+      if (!found.length) return seatName(s) + XZVoices.blank(s, word, seen, turn);
+      return `${seatName(s)}也留意到${found.join('、')}，${XZVoices.almost(s, word, XZAI.nearMiss(word, card, s, game.level), turn)}`;
     });
     if (!lines.length) return '';
     return `<small>${fell ? '<b>为什么没有共鸣</b>' : ''}${lines.map(l => `<span>${l}</span>`).join('')}</small>`;

@@ -1,9 +1,10 @@
 /* 预审路线：把一册的三十六张图分给同组的四个词，每词九张，互不重图。
    运行：node tools/vet.js   每组列出几条推荐路线，选定后抄进 js/data.js
    node tools/vet.js 3 只重筛第三册，node tools/vet.js 0 2 只重筛第 2 组词（从 0 数起）。
+   node tools/vet.js 0 7 2 后面再写一个数，改用主题局那条更严的标准（见 even），数字不同结果也不同；第三册第 6 组用 3、第 7 组用 2 配成。
    除了合格，还要求好得星（见 yields），免得有的词怎么选都落空，所以慢，一组约五分钟。
    node tools/vet.js t3 给第 3 个主题单独配九宫格：每册三个词，除好得星外还要求和对手差距适中（见 even），后面可再写第几册。
-   前两册最早的路线（XZRoutes 前 24 条）没有这一条要求，留着给旧链接用。
+   前两册最早的路线（XZRoutes 前 24 条）没有这一条要求，留着给旧链接用。第三册连同增页一起配。
    judge、yields 也供测试复核已收录的题组。 */
 'use strict';
 for (const f of ['rules', 'features', 'data', 'ai', 'deal']) require(`../js/${f}.js`);
@@ -81,8 +82,6 @@ function even(word, cards, seeds) {
   return Math.max(0, FAIR.plain - plain) + 1.5 * Math.max(0, FAIR.rough - rough)
     + .7 * off(lag.plain, EVEN.plain) + off(lag.rough, EVEN.rough);
 }
-/* 怎么配都达不到上面这条的词，沿用各册调平后的九宫格，只给同册的另外两个词配 */
-const HARD = ['好奇'];
 module.exports = { judge, opposites, yields };
 
 /* 随机换图爬山：每次交换两个词的一张图，只要总问题不增加就接受。
@@ -96,14 +95,14 @@ function search(words, pool, random, taste = short) {
     return memo.get(key);
   };
   const ids = pool.map(id => [random(), id]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  const size = pool.length / 9, grids = Array.from({ length: size }, (_, i) => ids.slice(i * 9, i * 9 + 9));
+  const size = Math.ceil(pool.length / 9), grids = Array.from({ length: size }, (_, i) => ids.slice(i * 9, i * 9 + 9));
   const price = i => words[i] ? cost(words[i], grids[i]) : 0;
   let costs = grids.map((_, i) => price(i));
-  const at = n => Math.floor(random() * n);
+  const at = n => Math.floor(random() * n);   // 第三册有四十八张，最后一堆不足九张
   const sound = () => words.every((w, i) => !judge(w, grids[i]).length);
   for (let k = 0; k < steps; k++) {
     if (!costs.some(Boolean) && sound()) break;
-    const a = at(size), b = (a + 1 + at(size - 1)) % size, x = at(9), y = at(9);
+    const a = at(size), b = (a + 1 + at(size - 1)) % size, x = at(grids[a].length), y = at(grids[b].length);
     const swap = () => { [grids[a][x], grids[b][y]] = [grids[b][y], grids[a][x]]; };
     swap();
     const next = costs.slice();
@@ -135,7 +134,7 @@ function pick(words, pool, key, want, taste, most, count = 4) {
 const row = (g, r) => `    [${g}, '${r.map(c => c.map(id => Number(id.slice(1))).sort((a, b) => a - b).map(n => String(n).padStart(2, '0')).join(' ')).join(' / ')}'],`;
 
 if (require.main === module) {
-  const names = XZWords.map(w => w.word), group = process.argv[3], cardsOf = book => Object.keys(F).slice(book * 36, book * 36 + 36);
+  const names = XZWords.map(w => w.word), group = process.argv[3], cardsOf = book => globalThis.XZBooks[book].all;
   const theme = /^t([1-4])$/.exec(process.argv[2] || '')?.[1];
   if (theme) {
     for (let book = 0; book < 3; book++) {
@@ -143,11 +142,7 @@ if (require.main === module) {
       const words = globalThis.XZThemes[theme - 1].words.filter(w => names.slice(book * 12, book * 12 + 12).includes(w));
       /* 搜的时候只试十几局，容易碰巧；挑的时候用两百局重算 */
       const fair = names => r => r.every((c, i) => even(names[i], c, 200) < .9);
-      const fixed = words.find(w => HARD.includes(w)), rest = words.filter(w => w !== fixed);
-      const chosen = !fixed ? pick(words, cardsOf(book), `theme${theme}.${book}`, 8, even, fair(words)).chosen
-        : globalThis.XZBooks[book].tuned.flat().filter(t => t.word === fixed).flatMap(({ cards }, i) =>
-          pick(rest, cardsOf(book).filter(c => !cards.includes(c)), `theme${theme}.${book}.${i}`, 1, even, fair(rest), 1).chosen
-            .map(r => words.map(w => w === fixed ? cards : r[rest.indexOf(w)])));
+      const { chosen } = pick(words, cardsOf(book), `theme${theme}.${book}`, 8, even, fair(words));
       console.log(`// ${words.join(' ')}`);
       for (const r of chosen) console.log(row(book, r));
     }
@@ -157,7 +152,8 @@ if (require.main === module) {
       const book = Math.floor(g / 3);
       if ((only && only !== book + 1) || (group !== undefined && Number(group) !== g)) continue;
       const words = names.slice(g * 4, g * 4 + 4);
-      const { chosen, total } = pick(words, cardsOf(book), `route${g}`, 6, short, r => r.cost < 1.5);
+      const { chosen, total } = process.argv[4] ? pick(words, cardsOf(book), `route${g}e${process.argv[4]}`, 5, even, r => r.every((c, i) => even(words[i], c, 200) < 1.3))
+        : pick(words, cardsOf(book), `route${g}`, 6, short, r => r.cost < 1.5);
       console.log(`// ${words.join(' ')}：第 ${book + 1} 册，候选 ${total} 条`);
       for (const r of chosen) console.log(row(g, r));
     }
