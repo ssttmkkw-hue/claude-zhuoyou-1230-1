@@ -123,3 +123,30 @@ test('最合拍的一类词：两类都玩够三轮、分得出高下才说', ()
   assert.deepEqual(B.closest({ themes: [t('a', 4, 8), t('b', 3, 9)] }), { name: 'b', mean: 3 });
   assert.equal(XZThemes.length, 4);
 });
+
+test('成绩图片：星数对得上，不露词和图，二维码是同一局；网址太长就不放', () => {
+  const G = globalThis.XZGame, D = globalThis.XZDaily, URL0 = 'https://ssttmkkw-hue.github.io/claude-zhuoyou-1230-1/';
+  for (const seed of ['27', '3-4294967295', 't3b-4294967295', 'd20270102']) for (const n of [1, 6]) {
+    let g = G.create({ id: idAt(0), seed });
+    const go = a => { const r = G.act(g, a); assert.ok(r.ok, r.reason); g = r.game; };
+    while (G.stage(g) !== 'final') {
+      const now = G.current(g), at = G.stage(g);
+      if (at === 'pick') { for (const card of now.topic.cards.slice(0, n)) go({ type: 'toggle', card }); go({ type: 'lock' }); }
+      else if (at === 'scored') go({ type: 'next' });
+      else go(G.actor(g) ? { type: 'ai' } : { type: 'point', card: now.round.picks[0].find(c => !now.round.revealed.includes(c)) });
+    }
+    const result = D.report(g), url = `${URL0}?seed=${seed}&level=normal&rush=1&star=${result.score}`;
+    const card = XZCard.score(g, { result, title: '标准难度', url });
+    assert.equal(card.coded, true, '最长的种子也放得下二维码');
+    const shown = XZCard.strangers(g);
+    assert.equal(new Set(shown).size, 3);
+    for (const t of g.topics) {
+      assert.ok(!card.svg.includes(t.word));
+      assert.ok(!t.cards.some(c => shown.includes(c)));
+    }
+    assert.equal(card.svg.match(/<circle [^>]*r="27"/g).length, 4 * n);
+    assert.ok(card.svg.includes(`>${result.score}<tspan`));
+    assert.doesNotMatch(card.svg, /NaN|undefined/);
+    assert.equal(XZCard.score(g, { result, url: url + 'x'.repeat(60) }).coded, false);
+  }
+});

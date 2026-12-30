@@ -102,11 +102,18 @@
 
 <dialog id="poster" aria-labelledby="posterTitle">
   <div class="sheet">
-    <div class="bar"><h2 id="posterTitle">默契图片</h2><button type="button" id="posterClose" aria-label="关闭图片">✕</button></div>
+    <div class="bar"><h2 id="posterTitle">图片</h2><button type="button" id="posterClose" aria-label="关闭图片">✕</button></div>
     <div class="posterart" id="posterArt"></div>
     <p class="caption" id="posterNote" role="status"></p>
     <div class="row"><button type="button" id="posterWho"></button><button type="button" id="posterSave">保存图片</button><button type="button" class="primary" id="posterSend">发送图片</button></div>
   </div>
+</dialog>
+
+<dialog id="rushAsk" aria-labelledby="rushTitle">
+  <h2 id="rushTitle">抢先一次</h2>
+  <p class="soft" id="rushNote"></p>
+  <div class="choices" id="rushList"></div>
+  <div class="row"><button type="button" id="rushBack">不抢了</button></div>
 </dialog>
 
 <dialog id="ways" aria-labelledby="waysTitle">

@@ -853,7 +853,9 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     assert.deepEqual(await p.js(AUDIT.replace("querySelectorAll('button')", "querySelectorAll('#share')").replace('details, .share, .log, .loghead', 'details')), []);
     await p.tap('#share'); await sleep(50);
     const url = await p.js('window.copied');
-    assert.equal(url, `${origin}${BASE}?seed=27&level=hard`);
+    const mine = Number(await p.js('document.querySelector("#result > .board .me .total").textContent.match(/\\d+/)[0]'));
+    assert.equal(url, `${origin}${BASE}?seed=27&level=hard&star=${mine}`);
+    assert.equal(await p.js('!!document.querySelector(".versus")'), false, '自己开的局没有可比的');
     assert.match(await p.text('#share'), /已复制/);
     await p.js('Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined })');
     await p.tap('#share'); await sleep(50);
@@ -868,9 +870,9 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     assert.equal((await saved(p)).level, 'hard', '沿用上次的难度');
     await p.close();
 
-    const q = await openPage(w, h, { start: null, query: '&level=hard' });
+    const q = await openPage(w, h, { start: null, query: `&level=hard&star=${mine}` });
     assert.equal(await chosen(q), 'hard');
-    assert.match(await q.text('#invite'), /选“较难”一个人玩/);
+    assert.match(await q.text('#invite'), new RegExp(`选“较难”一个人玩.*朋友得了 ${mine} 星`));
     assert.deepEqual(await q.js(AUDIT), []);
     assert.equal(await oneScreen(q), true);
     await q.shot('53-invite');
@@ -885,6 +887,12 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
       await q.tap('#action'); await q.settle();
     }
     assert.equal(again, tallies);
+    assert.equal(await q.text('.versus'), `你${mine}朋友${mine}一样多`);
+    await q.shot('54-versus');
+    await q.reload(); await q.settle();
+    assert.match(await q.text('.versus'), /一样多/, '刷新后还比得了');
+    await q.tap('#action'); await q.settle();
+    assert.notEqual((await saved(q)).seed, '27');
     await q.close();
 
     const bad = await openPage(w, h, { start: null, query: '&level=constructor' });
@@ -1958,3 +1966,127 @@ nodeTest('全程无控制台错误，也没有站外请求', () => {
   assert.ok(requests.length);
   assert.deepEqual(requests.filter(u => !u.startsWith(origin + BASE) && !u.startsWith('data:') && u !== 'about:blank'), []);
 });
+
+const byKey = (a, b) => a - b;
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：两人对战抢先一次：问清是谁、不露另一位的暗选、切后台收起、刷新一致`, async () => {
+    const p = await openPage(w, h, { query: '&level=normal&rush=1', start: '#second' });
+    const state = async () => JSON.parse((await p.js('JSON.parse(localStorage.getItem("xinzhao-save")).data')));
+    const check = async () => { assert.deepEqual(await p.js(AUDIT), []); assert.deepEqual(await p.js(FITS), []); };
+    assert.equal((await state()).rush, true);
+    const seen = new Set();
+    let both = 0;
+    for (let i = 0; i < 160 && (await state()).rushed.length < 2; i++) {
+      const text = await p.text('#action');
+      if (/开始选图$/.test(text)) {
+        const who = text[2];
+        await p.tap('#action'); await p.settle();
+        await pickAndLock(p, ...(who === '甲' ? [1, 5, 7, 8] : [1, 5, 7, 9]));
+        if (who === '乙') { await p.tap('#sealedGo'); await p.settle(); }
+      } else if (await p.text('#second') === '抢先一次' && await p.js('!document.getElementById("second").hidden')) {
+        assert.equal(await p.js(LEAKS), 0);
+        const before = await state(), turn = await p.js('document.querySelector(".seat.turn .badge").textContent');
+        await p.tap('#second'); await p.settle();
+        assert.equal(await p.isOpen('rushAsk'), true);
+        assert.equal(await p.js(LEAKS), 0, '问是谁时还不露暗选');
+        await check();
+        const can = await p.js('[...document.querySelectorAll("[data-rusher]")].map(b => Number(b.dataset.rusher))');
+        if (can.length === 2) both++;
+        const seat = can.find(s => !seen.has(s)), name = seat ? '乙' : '甲', picks = before.log.at(-1).sealed[seat];
+        if (!seen.size) {
+          await p.shot('150-rush-ask');
+          await p.tap('#rushBack'); await p.settle();
+          assert.equal(await p.js(LEAKS), 0);
+          await p.tap('#second'); await p.settle();
+        } else assert.match(await p.text('#rushList'), /这局已经抢过了/);
+        await p.tap(`[data-rusher="${seat}"]`); await p.settle();
+        assert.match(await p.text('#hint'), new RegExp(`^${name}，抢在.*前面`));
+        const at = await p.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card)');
+        assert.equal(await p.picked(), picks.map(c => at.indexOf(c) + 1).sort(byKey).join(), '只标抢先的人自己的勾选');
+        await check();
+        if (!seen.size) {
+          /* 切到后台：收起暗选，也不再算在抢 */
+          await p.js('window.dispatchEvent(new Event("pagehide"))');
+          assert.equal(await p.js(LEAKS), 0);
+          assert.equal(await p.text('#second'), '抢先一次');
+          await p.tap('#second'); await p.settle();
+          await p.tap(`[data-rusher="${seat}"]`); await p.settle();
+          await p.tap('#second'); await p.settle();
+          assert.equal(await p.js(LEAKS), 0, '不抢了也收起');
+          await p.tap('#second'); await p.settle();
+          await p.tap(`[data-rusher="${seat}"]`); await p.settle();
+        }
+        const pick = await ownCard(p);
+        await p.tap(card(pick));
+        assert.match(await p.text('#action'), /^抢先指第 \d 张$/);
+        await check();
+        await p.shot(`151-rush-${name}`);
+        await p.tap('#action'); await p.settle();
+        const after = await state();
+        assert.deepEqual(after.rushed.at(-1), [after.roundNo - 1, before.log.at(-1).moves.length, seat]);
+        assert.match(await p.text('#hint'), new RegExp(`^${name}抢先指第 ${pick} 张`));
+        if (after.stage === 'reveal' && after.actor !== seat) assert.equal(await p.js(LEAKS), 0, '指完就收起');
+        assert.ok('陶顾'.includes(turn));
+        await check();
+        await p.shot(`152-rushed-${name}`);
+        seen.add(seat);
+        const seats = await p.text('.seats');
+        await p.reload(); await p.settle();
+        assert.equal(await p.text('.seats'), seats);
+        assert.equal(await p.js(LEAKS), 0);
+      } else {
+        if (/^点一张/.test(text)) await p.tap(card(await ownCard(p)));
+        await p.tap('#action'); await p.settle();
+      }
+    }
+    assert.deepEqual([...seen].sort(), [0, 2]);
+    assert.ok(both >= 1);
+    await p.close();
+  });
+
+  test(`${w}×${h}：成绩图片：单人局与每日一题都能做，不提词；链接带来的星数当场比`, async () => {
+    const finish = async p => {
+      const words = [];
+      for (let n = 1; n <= 4; n++) {
+        words.push(await p.text('#word'));
+        await pickAndLock(p, 1, 5, 7);
+        await p.tap('#sealedGo'); await p.settle();
+        await finishRound(p);
+        await p.tap('#action'); await p.settle();
+      }
+      return words;
+    };
+    const make = async (p, name) => {
+      await p.js('document.getElementById("posterOpen").scrollIntoView({ block: "center" })');
+      await p.shot(`${name}-box`);
+      await p.tap('#posterOpen'); await drawn(p); await p.settle();
+      assert.deepEqual(await p.js(AUDIT), []);
+      assert.equal(await p.text('#posterTitle'), '成绩图片');
+      assert.equal(await p.js('document.getElementById("posterWho").hidden'), true);
+      assert.match(await p.text('#posterNote'), /没有这局的词和图，扫码玩的是同一局/);
+      await p.shot(name);
+      if (process.env.SHOTS && w === 390) fs.writeFileSync(path.join(process.env.SHOTS, `${name}-full.png`), Buffer.from((await p.js('document.querySelector("#posterArt img").src')).split(',')[1], 'base64'));
+      const alt = await p.js('document.querySelector("#posterArt img").alt');
+      await p.tap('#posterClose'); await p.settle();
+      return alt;
+    };
+    const p = await openPage(w, h, { query: '&level=normal&star=1', start: '#action' });
+    const words = await finish(p);
+    const mine = Number((await p.text('.versus b')));
+    assert.equal(await p.text('.versus p'), mine > 1 ? `你多 ${mine - 1} 星` : mine ? '一样多' : '朋友多 1 星');
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.shot('160-versus');
+    const alt = await make(p, '161-score');
+    assert.match(alt, new RegExp(`^成绩图片：标准难度，${mine} 星，四席里第 \\d 名`));
+    assert.ok(words.every(x => !alt.includes(x)));
+    await p.close();
+
+    const q = await openPage(w, h, { seed: '', start: null, query: '&day=20270102&star=99', before: onDay('2027-01-02') });
+    assert.doesNotMatch(await q.text('#invite'), /朋友得了/, '不可能的星数不理会');
+    await q.tap('#action'); await q.settle();
+    await finish(q);
+    assert.equal(await q.js('!!document.querySelector(".versus")'), false);
+    assert.match(await make(q, '162-score-day'), /^成绩图片：1月2日，每日一题第 4 期，/);
+    await q.close();
+  });
+}

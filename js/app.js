@@ -26,12 +26,15 @@
   const linkLevel = Object.hasOwn(XZAI.LEVELS, query.get('level') || '') ? query.get('level') : '';
   const linkPair = !!linkSeed && query.get('mode') === 'pair';
   const linkRush = !!linkSeed && !linkPair && query.get('rush') === '1';
+  /* &star=22 是发来链接的朋友得了几颗星，走完同一局就比一比。它不是题的一部分，不进存档 */
+  const linkStar = (linkDay || linkSeed && !linkPair) && /^\d{1,2}$/.test(query.get('star') || '') && Number(query.get('star')) <= 72 ? Number(query.get('star')) : null;
   const link = farLetter ? `far:${farCode}` : linkDay ? `day:${linkDay}` : linkPair ? `${linkSeed}&pair` : `${linkSeed}${linkLevel && `&${linkLevel}`}${linkRush ? '&rush' : ''}`;   // 存档用它认出是不是同一个链接
   let linkUsed = false;     // 链接里的那局只开一次，之后首页发新题
   let game = null;          // 整局状态，只经 G.act 改变
   let page = 'home';        // home 首页；table 牌桌；result 本轮结算、总榜或寄出邀请
   let veiled = true;        // 双人局：还没有人确认接手，不渲染任何人的暗选
-  let rushing = false;      // 正在挑抢先要指的图，对手先停下
+  let rusher = null;        // 谁正在挑抢先要指的图，这时对手先停下
+  const rushing = () => rusher !== null;
   let aim = null;           // 轮到自己时已点中、还没确认的图
   let notice = null;        // 临时提示，下一次有效动作后消失
   let aimedAt = 0;
@@ -115,6 +118,7 @@
   /* 屏幕前是谁。双人局里只有确认接手的行动者才算，其余时候为 null，画面只剩公开信息。 */
   function viewer() {
     if (!duo()) return far() ? game.far.me : 0;
+    if (rushing()) return rusher;
     const seat = G.actor(game);
     return !veiled && seat !== null && G.isHuman(game, seat) ? seat : null;
   }
@@ -124,15 +128,15 @@
   function say(text, warn) { notice = { text, warn }; }
 
   function act(action, seq) {
-    const before = G.actor(game), at = G.stage(game);
+    const before = G.actor(game), at = G.stage(game), by = action.type === 'rush' ? action.seat : null;
     const result = G.act(game, action, seq);
     if (!result.ok) return result;
     game = result.game;
     notice = null;
-    aim = null;
-    rushing = false;
+    aim = rusher = null;
     /* 换了行动者或阶段就收起暗选，等下一位确认。同一个人接着指则不必再交接。 */
     if (action.type !== 'toggle' && (G.actor(game) !== before || G.stage(game) !== at)) veiled = true;
+    if (by !== null && G.actor(game) === by) veiled = false;   // 抢完正好又轮到自己
     if (G.stage(game) === 'final') file();
     save();
     return result;
@@ -257,8 +261,7 @@
   function enter() {
     page = 'table';
     veiled = true;
-    aim = notice = null;
-    rushing = false;
+    aim = notice = rusher = null;
     $('grid').innerHTML = '';
     settle();
   }
@@ -329,7 +332,7 @@
   function pace() {
     clearTimeout(paceTimer);
     $('action').classList.remove('pacing');
-    const ready = () => prefs.auto && !pressing && !rushing && page === 'table' && !game.demo && !document.hidden && !document.querySelector('dialog[open]')
+    const ready = () => prefs.auto && !pressing && !rushing() && page === 'table' && !game.demo && !document.hidden && !document.querySelector('dialog[open]')
       && G.stage(game) === 'reveal' && (pair() ? now().shown > 0 : !G.isHuman(game, G.actor(game)));
     if (!ready()) return;
     const { id, seq } = game, wait = pair() ? FLIP_MS : PACE_MS;
@@ -434,7 +437,7 @@
   };
 
   RULES.far = RULES.pair + '<li>你们不在一处，先选好的人把链接发给另一位，另一位选完再把结果发回来。</li>';
-  const RUSH_RULE = '<li>试玩规则：每局有一次，可以在轮到对手时抢先指一张自己的图。指完由那名对手接着走。</li>';
+  const RUSH_RULE = '<li>试玩规则：每人每局有一次，可以在轮到机器对手时抢先指一张自己的图。指完由那名对手接着走。</li>';
   const ruleList = () => far() ? RULES.far : pair() ? RULES.pair : RULES.duel + (game?.rush ? RUSH_RULE : '');
 
   /* 宽屏右栏：选图时放规则，揭图时放记录，都是公开信息。窄屏不显示。 */
@@ -455,7 +458,7 @@
     $('homeArt').innerHTML = ['p78', 'p37', 'p99'].map(XZArt).join('');
     $('noSave').hidden = canSave;
     for (const b of $('levels').children) b.setAttribute('aria-pressed', b.dataset.level === level);
-    $('levelNote').textContent = `${XZAI.LEVELS[level].note}${rush ? '。一个人玩时，每局可抢先指一次' : ''}`;
+    $('levelNote').textContent = `${XZAI.LEVELS[level].note}${rush ? '。每人每局可以抢先指一次' : ''}`;
     $('albumOpen').textContent = `${first ? '我的' : ''}图鉴 ${collected()}`;
     $('rushPref').textContent = `抢先一次：${rush ? '开' : '关'}`;
     $('rushPref').setAttribute('aria-pressed', rush);
@@ -476,7 +479,7 @@
     if (invited) $('invite').textContent = dayLetter ? dayLetterNote() : askedDay ? '这一天的题还没到，或者链接写错了。可以先做今天的。' : letter ? letterNote() : farCode
       ? '这个链接不完整，或者图库已经更新，打不开。请朋友重新发一次；也可以先玩别的。' : linkPair
       ? '这个链接带着一局两人默契的题。选“两人默契”，词和图都与发来的那局相同，看哪一对更合拍。'
-      : `这个链接带着一局题。选“${XZAI.LEVELS[linkLevel || 'normal'].name}”一个人玩，词、图和对手的勾选都与发来的那局相同${linkRush ? '，每人可以抢先一次' : ''}。`;
+      : `这个链接带着一局题。选“${XZAI.LEVELS[linkLevel || 'normal'].name}”一个人玩，词、图和对手的勾选都与发来的那局相同${linkRush ? '，每人可以抢先一次' : ''}。${linkStar === null ? '' : `朋友得了 ${linkStar} 星，走完比一比。`}`;
     const linkTheme = XZThemes[XZDeal.themeOf(linkSeed)];
     if (invited && linkTheme) $('invite').textContent += `四个词都属于“${linkTheme.name}”。`;
     const held = heldIn('main'), saved = held && { game: held };
@@ -509,7 +512,7 @@
   function dayLetterNote() {
     const done = dayDone(linkDay), name = `${XZDaily.label(linkDay)}的每日一题`;
     return done ? `朋友发来${name}。你做过了，${done.score} 星，第 ${done.rank} 名。`
-      : `朋友发来${name}。一个人对三名机器对手，词、图和对手的勾选都和朋友那局一样。`;
+      : `朋友发来${name}。一个人对三名机器对手，词、图和对手的勾选都和朋友那局一样。${linkStar === null ? '' : `朋友得了 ${linkStar} 星。`}`;
   }
 
   function letterNote() {
@@ -585,8 +588,8 @@
   function renderReveal() {
     const { round, topic } = now(), me = viewer(), mine = picksOf(me);
     const done = round.phase === 'done';
-    const human = !done && (rushing || G.isHuman(game, round.turn));
-    const myTurn = human && (rushing || me === round.turn);
+    const human = !done && (rushing() || G.isHuman(game, round.turn));
+    const myTurn = human && (rushing() || me === round.turn);
     const last = round.ledger.at(-1);
     /* 刚揭开的那张只播一次动画，重画同一局面时不重播 */
     const beat = `${game.id}.${game.rounds.length}.${round.ledger.length}`;
@@ -620,17 +623,17 @@
     }
     /* 双人局没人接手时不标暗选，未揭的图也就不压暗 */
     $('grid').classList.toggle('public', me === null);
-    hint(aim ? `准备${rushing ? '抢先' : ''}指第 ${nth(aim)} 张，再点它一次或点下面的按钮` : rushing ? `抢在${seatName(round.turn)}前面，点一张自己选的图` : narrate(round, myTurn));
+    hint(aim ? `准备${rushing() ? '抢先' : ''}指第 ${nth(aim)} 张，再点它一次或点下面的按钮` : rushing() ? `${duo() ? `${seatName(me)}，` : ''}抢在${seatName(round.turn)}前面，点一张自己选的图` : narrate(round, myTurn));
     if (G.canSkip(game)) button('second', '跳到结算');
-    else if (rushing) button('second', '不抢了');
-    else if (G.canRush(game)) button('second', '抢先一次');
+    else if (rushing()) button('second', '不抢了');
+    else if (G.rushers(game).length) button('second', '抢先一次');
     button('action', done ? '看结算' : !human ? `看${seatName(round.turn)}指图`
       : !myTurn ? `我是${seatName(round.turn)}，看我的图`
-      : aim ? `${rushing ? '抢先' : ''}指第 ${nth(aim)} 张` : '点一张你选过的图', myTurn && !aim);
+      : aim ? `${rushing() ? '抢先' : ''}指第 ${nth(aim)} 张` : '点一张你选过的图', myTurn && !aim);
   }
 
   /* 抢先时，判断能不能指这张要当作轮到自己 */
-  const turnFor = round => rushing ? { ...round, turn: 0 } : round;
+  const turnFor = round => rushing() ? { ...round, turn: rusher } : round;
 
   function narrate(round, myTurn) {
     const last = round.ledger.at(-1);
@@ -656,7 +659,8 @@
   }
 
   function describe(entry, table = now()) {
-    const head = `${seatName(entry.seat)}指第 ${nth(entry.card, table)} 张`;
+    const early = game.rushed?.some(([i, n]) => game.rounds[i] === table && table.round.ledger[n] === entry);
+    const head = `${seatName(entry.seat)}${early ? '抢先' : ''}指第 ${nth(entry.card, table)} 张`;
     if (entry.fell) return `${head}，没有别人选，坠落`;
     const star = entry.who.length === 2 ? 3 : 2;
     const out = entry.who.filter(s => !entry.gains[s]);
@@ -772,6 +776,18 @@
     }
   }
 
+  /* 单人局的成绩。每日一题按第一次算 */
+  const myResult = () => daily() ? dayReport() : XZDaily.report(game);
+  /* 带着自己星数的同题链接，不带自己收到的那个 */
+  const sameUrl = () => `${base()}?${daily() ? `day=${game.seed.slice(1)}` : `seed=${encodeURIComponent(game.seed)}&level=${game.level}${game.rush ? '&rush=1' : ''}`}&star=${myResult().score}`;
+  /* 从朋友的链接来，走完的正是那一局，就比一比 */
+  function versus() {
+    if (linkStar === null || game.seed !== (linkDay || linkSeed) || !daily() && (game.level !== (linkLevel || 'normal') || game.rush !== linkRush)) return '';
+    const mine = myResult().score, gap = mine - linkStar;
+    return `<div class="versus"><span>你<b>${mine}</b></span><span>朋友<b>${linkStar}</b></span><p>${gap ? `${gap > 0 ? '你多' : '朋友多'} ${Math.abs(gap)} 星` : '一样多'}</p></div>`;
+  }
+  const soloBox = () => `<div class="share"><button type="button" id="posterOpen">把成绩做成图片</button><p>词和图都不露。朋友扫码或点链接，玩的是同一局，走完就和你比星数。</p><button type="button" id="share">复制这局的链接</button><input id="shareUrl" readonly aria-label="这局的链接" hidden></div>`;
+
   function renderResult(at) {
     const key = `${game.id}.${game.seq}`;
     const sums = G.totals(game);
@@ -786,13 +802,12 @@
     if ($('result').dataset.key === key) return;
     $('result').dataset.key = key;
     if (at === 'final') {
-      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol>${filedLine()}${treasure()}${daily() ? dayBox() : ''}<h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol><h2>逐轮回看</h2>` +
+      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol>${duo() ? '' : versus()}${filedLine()}${treasure()}${daily() ? dayBox() : duo() ? '' : soloBox()}<h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol><h2>逐轮回看</h2>` +
         game.rounds.map((table, i) => {
           const { rows, log } = roundReport(table);
           const mine = G.humans(game).map(h => `${seatName(h)} ${scores(table.round)[h].total} 星`).join('，');
           return `<details><summary>第 ${i + 1} 轮 <b>${table.topic.word}</b> ${mine}</summary><ol class="board">${rows}</ol>${logHead('h3')}<ol class="log">${log}</ol></details>`;
-        }).join('') + (daily() ? '' : '<p class="note">“同题重玩”的词、图和机器对手的勾选都与这局相同。</p>') +
-        (duo() || daily() ? '' : '<div class="share"><p>发给朋友玩同一局，比比谁得星多。</p><button type="button" id="share">复制这局的链接</button><input id="shareUrl" readonly aria-label="这局的链接" hidden></div>');
+        }).join('') + (daily() ? '' : '<p class="note">“同题重玩”的词、图和机器对手的勾选都与这局相同。</p>');
     } else {
       const { rows, log } = roundReport(now());
       $('result').innerHTML = `${finest(now())}<ol class="board">${rows}</ol>${ladder()}${logHead('h2')}<ol class="log">${log}</ol>
@@ -808,7 +823,7 @@
     const r = dayReport(), mine = XZDaily.report(game), { streak } = XZDaily.history(book.games, today());
     const again = r.score !== mine.score || r.marks.join() !== mine.marks.join();
     return `<div class="share daybox"><p>${again ? `成绩按第一次算：${r.score} 星，第 ${r.rank} 名。` : ''}${!r.late && streak > 1 ? `已经连着做了 ${streak} 天。` : ''}发给朋友比一比，里面不提词和图。</p>
-      <textarea class="card-text" id="shareUrl" readonly rows="8" aria-label="可以发给朋友的成绩">${dayText(r)}</textarea>${navigator.share ? '<button type="button" id="farSend">用微信等应用发送</button>' : ''}</div>`;
+      <textarea class="card-text" id="shareUrl" readonly rows="8" aria-label="可以发给朋友的成绩">${dayText(r)}</textarea>${navigator.share ? '<button type="button" id="farSend">用微信等应用发送</button>' : ''}<button type="button" id="posterOpen">把成绩做成图片</button></div>`;
   }
 
   /* ---- 两人默契 ---- */
@@ -1003,16 +1018,21 @@
     open($('poster'));
     drawPoster();
   }
+  const soloTitle = () => daily() ? `${XZDaily.label(game.seed)}，每日一题第 ${XZDaily.no(game.seed)} 期`
+    : `${themeNow() >= 0 ? `主题“${XZThemes[themeNow()].name}”，` : ''}${XZAI.LEVELS[game.level].name}难度${game.rush ? '，可抢先一次' : ''}`;
   async function drawPoster() {
-    const mine = ++posterNo, who = mateNow();
+    const mine = ++posterNo, solo = !pair(), who = solo ? '' : mateNow(), web = /^https?:/.test(location.protocol);
+    $('posterTitle').textContent = solo ? '成绩图片' : '默契图片';
     posterFile = null;
     $('posterArt').innerHTML = '';
     $('posterNote').textContent = '正在画…';
-    $('posterWho').hidden = !entryNow();
+    $('posterWho').hidden = solo || !entryNow();
     $('posterWho').textContent = who ? '换名字' : '写名字';
     $('posterSave').hidden = $('posterSend').hidden = true;
     try {
-      const card = XZCard.build(game, { who, day: dateOf(entryNow()?.at || game.id), url: /^https?:/.test(location.protocol) ? base() : '' });
+      const result = solo && myResult();
+      const card = solo ? XZCard.score(game, { result, title: soloTitle(), day: daily() ? '' : dateOf(game.id), url: web ? sameUrl() : '' })
+        : XZCard.build(game, { who, day: dateOf(entryNow()?.at || game.id), url: web ? base() : '' });
       const art = new Image();
       art.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(card.svg)}`;
       await art.decode();
@@ -1025,16 +1045,16 @@
       if (!url.startsWith('data:image/png')) throw new Error('画不出来');
       const bytes = Uint8Array.from(atob(url.split(',')[1]), c => c.charCodeAt(0));
       if (mine !== posterNo || !$('poster').open) return;
-      posterFile = new File([bytes], '心照图鉴-默契.png', { type: 'image/png' });
+      posterFile = new File([bytes], `心照图鉴-${solo ? '成绩' : '默契'}.png`, { type: 'image/png' });
       const img = new Image();
       img.src = url;
-      img.alt = `默契图片：${who ? `我和${who}` : '我们俩'}，${XZPair.title(XZPair.total(game))}，${XZPair.total(game)} 分，放了 ${card.count} 张图`;
+      img.alt = solo ? `成绩图片：${soloTitle()}，${result.score} 星，四席里第 ${result.rank} 名，各轮 ${result.each.join('、')} 星` : `默契图片：${who ? `我和${who}` : '我们俩'}，${XZPair.title(XZPair.total(game))}，${XZPair.total(game)} 分，放了 ${card.count} 张图`;
       $('posterArt').append(img);
       const canSend = !!navigator.canShare?.({ files: [posterFile] });
       $('posterSend').hidden = !canSend;
       $('posterSave').hidden = inWechat;
       $('posterSave').classList.toggle('primary', !canSend);
-      $('posterNote').textContent = `${canSend || !inWechat ? '也可以长按图片保存或转发。' : '长按图片，就能保存或发给朋友。'}图里露出了词和图，想请人做同一题，就先别发。`;
+      $('posterNote').textContent = `${canSend || !inWechat ? '也可以长按图片保存或转发。' : '长按图片，就能保存或发给朋友。'}${!solo ? '图里露出了词和图，想请人做同一题，就先别发。' : card.coded ? '图里没有这局的词和图，扫码玩的是同一局。' : '图里没有这局的词和图。'}`;
     } catch {
       if (mine === posterNo) $('posterNote').textContent = '这个浏览器画不出图片，可以截屏发给朋友';
     }
@@ -1423,7 +1443,7 @@
     if (game.demo) return demoTap(card);
     const { round } = now(), me = viewer();
     if (round.phase === 'done') return;
-    if (round.turn !== me && !rushing) {
+    if (round.turn !== me && !rushing()) {
       say(waiting() ? `先交给${seatName(round.turn)}，由${seatName(round.turn)}点下面的按钮` : `现在轮到${seatName(round.turn)}，点下面的按钮继续`, true);
       return render();
     }
@@ -1432,7 +1452,7 @@
     else if (aim === card) {
       /* 再点一次等于按下确认；双击太快的不算 */
       if (performance.now() - aimedAt < SETTLE_MS) return;
-      act({ type: rushing ? 'rush' : 'point', card });
+      act({ type: rushing() ? 'rush' : 'point', card, seat: rusher });
       render();
       return settle();
     } else {
@@ -1477,8 +1497,8 @@
     }
     if (at === 'pick') return askLock();
     if (pair()) act({ type: 'flip' }, seq);
-    else if (rushing && aim) act({ type: 'rush', card: aim }, seq);
-    else if (!rushing && !G.isHuman(game, G.actor(game))) act({ type: 'ai' }, seq);
+    else if (rushing() && aim) act({ type: 'rush', card: aim, seat: rusher }, seq);
+    else if (!rushing() && !G.isHuman(game, G.actor(game))) act({ type: 'ai' }, seq);
     else if (aim) act({ type: 'point', card: aim }, seq);
     else {
       say('先点一张你选过、还没揭开的图', true);
@@ -1499,14 +1519,33 @@
     if (G.stage(game) === 'sent' || (G.stage(game) === 'final' && far())) return game.far.hands.length === 1 ? beginFar(themeNow()) : goHome();
     if (G.stage(game) === 'final' && daily()) return goHome();
     if (G.stage(game) === 'final') return begin(game.mode, game.seed, game.level, null, game.rush);
-    if (rushing || G.canRush(game)) {
-      rushing = !rushing;
-      aim = notice = null;
-      render();
-      return settle();
-    }
+    if (rushing()) return setRusher(null);
+    if (G.rushers(game).length) return duo() ? askRusher() : setRusher(0);
     if (G.stage(game) === 'scored' || act({ type: 'skip' }, seq).ok) showResult();
   }
+
+  function setRusher(seat) {
+    rusher = seat;
+    aim = notice = null;
+    render();
+    settle();
+  }
+  /* 两人对战：先问谁来抢，点了自己才显示自己的勾选，和交接一样 */
+  function askRusher() {
+    const can = G.rushers(game), { round } = now();
+    $('rushNote').textContent = `抢在${seatName(round.turn)}前面，先指一张自己的图。谁来抢，谁一个人看着屏幕，再点自己的名字。`;
+    $('rushList').innerHTML = G.humans(game).map(h => can.includes(h) ? `<button type="button" data-rusher="${h}"><b>${badge(h)}我是${seatName(h)}，我来抢</b></button>`
+      : `<p class="soft">${seatName(h)}${G.hasRushed(game, h) ? '这局已经抢过了' : round.fallen[h] ? '坠落了，这轮不能抢' : '选的图都揭开了'}</p>`).join('');
+    open($('rushAsk'));
+  }
+  $('rushList').addEventListener('click', e => {
+    const b = e.target.closest('[data-rusher]');
+    if (!b) return;
+    const seat = Number(b.dataset.rusher);
+    $('rushAsk').close();
+    if (G.rushers(game).includes(seat)) setRusher(seat);
+  });
+  $('rushBack').addEventListener('click', () => $('rushAsk').close());
 
   function askLock() {
     const { picks } = now().desk;
@@ -1582,7 +1621,7 @@
   function cover() {
     if (page === 'home' || !duo() || viewer() === null) return;
     veiled = true;
-    aim = notice = bet = null;
+    aim = notice = bet = rusher = null;
     $('confirmThumbs').innerHTML = $('confirmLock').textContent = '';
     for (const id of ['preview', 'confirm']) if ($(id).open) $(id).close();
     render();
@@ -1685,10 +1724,10 @@
     if (now().round) showSealed();
   });
   $('sealedGo').addEventListener('click', () => $('sealed').close());
-  for (const id of ['sealed', 'confirm', 'menu', 'ways', 'themes', 'day']) $(id).addEventListener('close', settle);
-  for (const id of ['sealed', 'confirm', 'menu', 'preview']) $(id).addEventListener('close', pace);
+  for (const id of ['sealed', 'confirm', 'menu', 'ways', 'themes', 'day', 'rushAsk']) $(id).addEventListener('close', settle);
+  for (const id of ['sealed', 'confirm', 'menu', 'preview', 'rushAsk', 'poster']) $(id).addEventListener('close', pace);
 
-  /* 链接只含种子和难度。剪贴板用不了时，把链接显示出来供长按复制。 */
+  /* 链接只含种子、难度和自己的星数。剪贴板用不了时，把链接显示出来供长按复制。 */
   $('result').addEventListener('click', async e => {
     const tile = e.target.closest('[data-talk]');
     if (tile) return openChat(tile.dataset.talk);
@@ -1699,7 +1738,7 @@
     if (e.target.id === 'posterOpen') return openPoster();
     if (e.target.id === 'farSend') return navigator.share({ text: outText() }).catch(() => { /* 取消了 */ });
     if (e.target.id !== 'share') return;
-    const url = `${base()}?seed=${encodeURIComponent(game.seed)}&${pair() ? 'mode=pair' : `level=${game.level}${game.rush ? '&rush=1' : ''}`}`;
+    const url = pair() ? `${base()}?seed=${encodeURIComponent(game.seed)}&mode=pair` : sameUrl();
     try {
       await navigator.clipboard.writeText(url);
       e.target.textContent = '已复制，去粘贴给朋友';
@@ -1766,7 +1805,7 @@
     if (ousted[slotOf(game)]) delete kept[slotOf(game)];   // 首页改为接着另一个页面存下的进度
     page = 'home';
     veiled = true;
-    aim = notice = null;
+    aim = notice = rusher = null;
     render();
     settle();
   }

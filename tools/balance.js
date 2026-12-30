@@ -1,5 +1,5 @@
 /* 平衡检查：让几种“替身玩家”各打若干局，看胜率、每轮得星和各词差异。
-   运行：node tools/balance.js [局数，默认 600] [第几册，默认 1；1b、2b 是调平后的，t1–t4 是主题局，t3b 是“奇遇”单独配过的]
+   运行：node tools/balance.js [局数，默认 600] [第几册，默认 1；1b、2b 是调平后的，t1–t4 是主题局，t3b 是“奇遇”单独配过的；duo 看两人对战的抢先一次]
    替身只看公开标注和自己的勾选，不看对手暗选。它们只是参照，不等于真人。 */
 'use strict';
 for (const f of ['rules', 'features', 'data', 'ai', 'deal', 'game']) require(`../js/${f}.js`);
@@ -57,9 +57,38 @@ function measure(name, n, { book = 1, ...options } = {}) {
   }
   return { win: win / n, rank: rank / n, fell: fell / n / 4, dark: dark / n / 4, mean, words };
 }
+/* 两人对战：甲乙都是“看得粗 4 张”，各有各的杂念。比较不能抢、只有一方会抢、两方一有机会就抢 */
+function duel(n, rushing, book = '1b') {
+  const sum = [0, 0, 0, 0], win = [0, 0];
+  for (let i = 0; i < n; i++) {
+    let game = G.create({ id: 'b', seed: `${book}-${i}`, mode: 'duo', rush: true });
+    const go = a => { const r = G.act(game, a); if (!r.ok) throw new Error(r.reason); game = r.game; };
+    const best = (seat, cards, k) => top(cards, k, c => AI.common(G.current(game).topic.word, c) + AI.chance('duel', seat, i, game.rounds.length, c) * 5);
+    while (!game.over) {
+      const at = G.stage(game), seat = G.actor(game), by = G.rushers(game).filter(h => rushing.includes(h));
+      const next = h => best(h, R.remaining(G.current(game).round, h), 1)[0];
+      if (at === 'pick') { for (const card of best(seat, G.current(game).topic.cards, 4)) go({ type: 'toggle', card }); go({ type: 'lock' }); }
+      else if (at === 'scored') go({ type: 'next' });
+      else if (G.isHuman(game, seat)) go({ type: 'point', card: next(seat) });
+      else if (by.length) { const h = by[i % by.length]; go({ type: 'rush', card: next(h), seat: h }); }
+      else go({ type: 'ai' });
+    }
+    const rows = G.totals(game);
+    for (const r of rows) sum[r.seat] += r.total / n;
+    const [a, b] = [0, 2].map(h => rows.find(r => r.seat === h).total);
+    if (a > b) win[0]++; else if (b > a) win[1]++;
+  }
+  return { mean: sum, win: win.map(x => x / n) };
+}
 module.exports = { PLAYERS, playOut, measure };
 
-if (require.main === module) {
+if (require.main === module && process.argv[3] === 'duo') {
+  const n = Number(process.argv[2]) || 600;
+  for (const [name, who] of [['都不抢', []], ['只有甲抢', [0]], ['只有乙抢', [2]], ['都抢', [0, 2]]]) {
+    const { mean, win } = duel(n, who);
+    console.log(name, `甲胜 ${Math.round(win[0] * 100)}%，乙胜 ${Math.round(win[1] * 100)}%，每局星（甲 阿陶 乙 老顾）${mean.map(x => x.toFixed(1)).join(' ')}`);
+  }
+} else if (require.main === module) {
   const n = Number(process.argv[2]) || 600, book = process.argv[3] || 1, pct = x => `${Math.round(x * 100)}%`.padStart(5);
   for (const level of Object.keys(AI.LEVELS)) {
     console.log(`\n== ${AI.LEVELS[level].name}，各 ${n} 局\n第一 | 平均名次 | 坠落 | 黑暗 | 每轮星：玩家 / 三席`);

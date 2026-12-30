@@ -17,11 +17,11 @@
     return { ...game, rounds: [...game.rounds, { topic, sealed: {}, desk: R.createRound(topic), round: null }] };
   }
 
-  /* rush：试玩规则“抢先一次”，只用于单人局。每局有一次机会，在轮到对手时先指一张自己的图，
-     指完仍由那名对手接着走。rushed 记下用在第几轮第几步，没用过为 null。 */
+  /* rush：试玩规则“抢先一次”。每位真人每局有一次机会，在轮到机器对手时先指一张自己的图，
+     指完仍由那名对手接着走。rushed 逐次记下 [第几轮, 第几步, 谁]。 */
   function create({ id, seed, mode = 'solo', level = 'normal', rush = false }) {
     const rivals = [0, 1, 2, 3].filter(s => !HUMANS[mode].includes(s));
-    return openRound({ id: String(id), seed: String(seed), mode, level, rush: !!rush && mode === 'solo', rushed: null, seq: 0, over: false, rounds: [], topics: root.XZDeal.plan(seed, rivals, undefined, level) });
+    return openRound({ id: String(id), seed: String(seed), mode, level, rush: !!rush, rushed: [], seq: 0, over: false, rounds: [], topics: root.XZDeal.plan(seed, rivals, undefined, level) });
   }
 
   /* pick 选图；reveal 揭图；scored 本轮结束；final 总榜 */
@@ -44,11 +44,13 @@
     return humans(game).every(h => round.fallen[h] || !R.remaining(round, h).length);
   }
 
-  function canRush(game) {
-    if (!game.rush || game.rushed || stage(game) !== 'reveal' || isHuman(game, actor(game))) return false;
+  /* 现在谁可以抢先，按席位列出 */
+  function rushers(game) {
+    if (!game.rush || stage(game) !== 'reveal' || isHuman(game, actor(game))) return [];
     const { round } = current(game);
-    return !round.fallen[0] && R.remaining(round, 0).length > 0;
+    return humans(game).filter(h => !hasRushed(game, h) && !round.fallen[h] && R.remaining(round, h).length);
   }
+  const hasRushed = (game, seat) => game.rushed.some(r => r[2] === seat);
 
   const patch = (game, change) => ({ ...game, rounds: [...game.rounds.slice(0, -1), { ...current(game), ...change }] });
   const aiPoint = (round, level) => R.pointCard(round, round.turn, AI.choosePoint(R.seatView(round, round.turn), level));
@@ -82,10 +84,11 @@
         return r.ok ? { ok: true, game: patch(game, { round: r.state }) } : refuse(game, r.reason);
       }
       case 'rush': {
-        if (!canRush(game)) return wrong;
-        const r = R.pointCard({ ...now.round, turn: 0 }, 0, action.card, undefined, seat);
+        const by = action.seat ?? humans(game)[0];
+        if (!rushers(game).includes(by)) return wrong;
+        const r = R.pointCard({ ...now.round, turn: by }, by, action.card, undefined, seat);
         if (!r.ok) return refuse(game, r.reason);
-        return { ok: true, game: { ...patch(game, { round: r.state }), rushed: [game.rounds.length - 1, now.round.ledger.length] } };
+        return { ok: true, game: { ...patch(game, { round: r.state }), rushed: [...game.rushed, [game.rounds.length - 1, now.round.ledger.length, by]] } };
       }
       case 'ai': {
         if (at !== 'reveal') return wrong;
@@ -158,6 +161,8 @@
       if (d.stamp !== root.XZDeal.stampOf(d.seed, VERSION) || !HUMANS[d.mode] || !(d.log.length >= 1 && d.log.length <= ROUNDS)) return null;
       if (d.level !== undefined && !Object.hasOwn(AI.LEVELS, d.level)) return null; // 第 5 轮以前的存档没有难度，按标准读
       let game = create(d);
+      /* 第 14 轮以前只有单人局能抢，记成一对数或 null */
+      const early = Number.isInteger(d.rushed?.[0]) ? [[...d.rushed, 0]] : d.rushed || [];
       const go = action => {
         const r = act(game, action);
         if (!r.ok) throw new Error(r.reason);
@@ -171,8 +176,8 @@
           go({ type: 'lock' });
         }
         for (const [n, card] of entry.moves.entries()) {
-          const seat = actor(game);
-          go(d.rushed?.[0] === i && d.rushed[1] === n ? { type: 'rush', card } : isHuman(game, seat) ? { type: 'point', card } : { type: 'ai' });
+          const seat = actor(game), jump = early.find(r => r[0] === i && r[1] === n);
+          go(jump ? { type: 'rush', card, seat: jump[2] } : isHuman(game, seat) ? { type: 'point', card } : { type: 'ai' });
           if (current(game).round.ledger.at(-1).card !== card) throw new Error('对手动作不符');
         }
       });
@@ -183,5 +188,5 @@
     } catch { return null; }
   }
 
-  root.XZGame = { ROUNDS, create, act, stage, actor, humans, isHuman, current, canSkip, canRush, totals, rapport, pack, unpack };
+  root.XZGame = { ROUNDS, create, act, stage, actor, humans, isHuman, current, canSkip, rushers, hasRushed, totals, rapport, pack, unpack };
 })(globalThis);

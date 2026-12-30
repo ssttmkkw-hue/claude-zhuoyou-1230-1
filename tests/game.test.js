@@ -152,12 +152,12 @@ test('抢先一次：只在轮到对手时、每局一回；指完由那名对�
       const at = G.stage(g), now = G.current(g), seat = G.actor(g);
       if (seed < 8) assert.deepEqual(G.unpack(G.pack(g)), g);
       if (at === 'pick') {
-        assert.equal(G.canRush(g), false);
+        assert.deepEqual(G.rushers(g), []);
         for (const card of now.topic.cards.slice(0, 3)) g = must(g, { type: 'toggle', card });
         g = must(g, { type: 'lock' });
       } else if (at === 'scored') g = must(g, { type: 'next' });
-      else if (G.canRush(g)) {
-        assert.equal(g.rushed, null);
+      else if (G.rushers(g).length) {
+        assert.deepEqual(g.rushed, []);
         const card = now.round.picks[0].find(c => !now.round.revealed.includes(c));
         assert.equal(G.act(g, { type: 'rush', card: now.topic.cards[8] }).ok, false, '没选过的图不能抢');
         g = must(g, { type: 'rush', card });
@@ -165,14 +165,60 @@ test('抢先一次：只在轮到对手时、每局一回；指完由那名对�
         const { round } = G.current(g), e = round.ledger.at(-1);
         assert.deepEqual([e.seat, e.card], [0, card]);
         if (round.picks[seat].some(c => !round.revealed.includes(c))) assert.equal(round.turn, seat, '还给被抢的对手');
-        assert.equal(G.canRush(g), false);
+        assert.deepEqual(G.rushers(g), []);
         assert.equal(G.act(g, { type: 'rush', card }).ok, false);
+        /* 第 14 轮以前的存档把抢先记成一对数 */
+        const old = JSON.parse(G.pack(g));
+        old.rushed = old.rushed[0].slice(0, 2);
+        assert.deepEqual(G.unpack(JSON.stringify(old)), g);
       } else g = must(g, seat === 0 ? { type: 'point', card: now.round.picks[0].find(c => !now.round.revealed.includes(c)) } : { type: 'ai' });
     }
     if (seed < 8) assert.deepEqual(G.unpack(G.pack(g)), g);
   }
   assert.equal(used, 60);
-  for (const o of [{}, { mode: 'duo', rush: true }]) assert.equal(G.create({ id: 'x', seed: 1, ...o }).rush, false);
+  for (const mode of ['solo', 'duo']) {
+    const g = G.create({ id: 'x', seed: 1, mode }), old = { ...JSON.parse(G.pack(g)), rushed: null };
+    assert.equal(g.rush, false);
+    assert.deepEqual(G.unpack(JSON.stringify(old)), g);
+  }
+});
+
+test('两人对战抢先一次：甲乙各一回，只能抢在机器前面；每图只入账一次；存取一致', () => {
+  const used = [0, 0], both = [];
+  for (let seed = 0; seed < 60; seed++) {
+    let g = G.create({ id: 'r', seed, mode: 'duo', rush: true });
+    while (G.stage(g) !== 'final') {
+      const at = G.stage(g), now = G.current(g), seat = G.actor(g);
+      assert.deepEqual(G.unpack(G.pack(g)), g);
+      if (at === 'pick') {
+        const from = seat ? 2 : 0;
+        for (const card of now.topic.cards.slice(from, from + 4)) g = must(g, { type: 'toggle', card });
+        g = must(g, { type: 'lock' });
+        continue;
+      }
+      if (at === 'scored') { g = must(g, { type: 'next' }); continue; }
+      const can = G.rushers(g), open = h => now.round.picks[h].find(c => !now.round.revealed.includes(c));
+      if (G.isHuman(g, seat)) {
+        assert.deepEqual(can, []);
+        assert.equal(G.act(g, { type: 'rush', card: open(2 - seat), seat: 2 - seat }).ok, false, '不能抢在真人前面');
+        g = must(g, { type: 'point', card: open(seat) });
+      } else if (can.length) {
+        if (can.length === 2) both.push(seed);
+        const by = can.at(-1);
+        assert.equal(G.act(g, { type: 'rush', card: open(by), seat }).ok, false, '机器不能抢');
+        g = must(g, { type: 'rush', card: open(by), seat: by });
+        used[by / 2]++;
+        const { round } = G.current(g);
+        assert.equal(round.ledger.at(-1).seat, by);
+        assert.equal(new Set(round.revealed).size, round.ledger.length);
+        if (round.picks[seat].some(c => !round.revealed.includes(c))) assert.equal(round.turn, seat, '还给被抢的对手');
+        assert.ok(G.hasRushed(g, by) && !G.rushers(g).includes(by));
+      } else g = must(g, { type: 'ai' });
+    }
+    assert.ok(g.rushed.length <= 2 && new Set(g.rushed.map(r => r[2])).size === g.rushed.length);
+  }
+  assert.ok(used.every(n => n > 50), used.join());
+  assert.ok(both.length > 5, `${both.length} 次两人都能抢`);
 });
 
 test('主题局：单人双人都能走完，存档原样读回', () => {

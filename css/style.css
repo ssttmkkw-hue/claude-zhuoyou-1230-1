@@ -215,11 +215,11 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .caption { text-align: center; font-size: 15px; min-height: 42px; text-wrap: balance; }
 #previewPrev, #previewNext { width: 60px; font-size: 22px; }
 
-#confirm, #sealed, #menu, #ways, #themes, #day, #mate {
+#confirm, #sealed, #menu, #ways, #themes, #day, #mate, #rushAsk {
   width: min(100% - 24px, 456px); max-width: none; margin: auto auto max(12px, env(safe-area-inset-bottom));
   padding: 18px 16px 16px; border-radius: 14px; background: #1d4139;
 }
-#confirm h2, #sealed h2, #menu h2, #ways h2, #themes h2, #day h2, #mate h2 { font-size: 20px; }
+#confirm h2, #sealed h2, #menu h2, #ways h2, #themes h2, #day h2, #mate h2, #rushAsk h2 { font-size: 20px; }
 #confirm p { color: var(--soft); font-size: 15px; }
 .thumbs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 14px 0 18px; }
 .thumbs svg { border-radius: 4px; }
@@ -347,6 +347,9 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .books [aria-pressed="true"] { background: var(--raised); color: var(--text); font-weight: 700; box-shadow: inset 0 -3px 0 var(--mark); }
 #albumTabs:has([data-with]) { overflow-x: auto; } #albumTabs [data-with] { flex: none; padding: 0 12px; }
 .share #posterOpen { min-height: 52px; font-size: 17px; font-weight: 700; color: var(--mark); background: none; box-shadow: inset 0 0 0 2px var(--mark); }
+#rushList .badge { margin: 0 8px 0 0; font-size: 14px; font-weight: 700; color: var(--mark-ink); } #rushList b { align-items: center; } #rushAsk .row button { flex: 1; }
+.versus { margin: 8px 0 0; display: flex; align-items: baseline; justify-content: center; gap: 0 14px; padding: 4px 10px; border-radius: 10px; font-size: 14px; color: var(--soft); background: var(--raised); }
+.versus b { margin-left: 5px; font-size: 22px; color: var(--text); } .versus span:first-child b { color: var(--mark); } .versus p { font-weight: 600; color: var(--text); }
 .pairup { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #matesBox p { text-align: center; }
 #mate .soft { margin: 4px 0 12px; font-size: 14px; color: var(--soft); }
 .mates { display: flex; flex-wrap: wrap; gap: 8px; max-height: 30vh; overflow-y: auto; margin-bottom: 12px; }
@@ -389,5 +392,5 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
   .grid { gap: 10px; } .result { max-width: 640px; }
   #side h2 { font-size: 16px; line-height: 44px; } #side .rules { margin: 0; font-size: 15px; gap: 10px; }
   .hits .badge { width: 26px; height: 26px; font-size: 15px; }
-  #confirm, #sealed, #menu, #ways, #themes, #day, #mate { margin: auto; } #preview, #album, #chat, #poster { max-width: 640px; }
+  #confirm, #sealed, #menu, #ways, #themes, #day, #mate, #rushAsk { margin: auto; } #preview, #album, #chat, #poster { max-width: 640px; }
 }
