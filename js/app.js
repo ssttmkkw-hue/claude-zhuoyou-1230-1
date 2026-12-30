@@ -19,6 +19,7 @@
   let veiled = true;        // 双人局：还没有人确认接手，不渲染任何人的暗选
   let aim = null;           // 轮到自己时已点中、还没确认的图
   let notice = null;        // 临时提示，下一次有效动作后消失
+  let aimedAt = 0;
   let previewAt = 0;
 
   /* 界面刚切换时，连点的第二下会落到新露出的按钮上。短时间内丢弃这类触点，键盘操作不受影响。 */
@@ -93,8 +94,8 @@
     game = result.game;
     notice = null;
     aim = null;
-    /* 换了行动者或阶段就收起暗选，等下一位确认 */
-    if (action.type !== 'toggle' && (G.actor(game) !== before || G.stage(game) !== at || action.type === 'point')) veiled = true;
+    /* 换了行动者或阶段就收起暗选，等下一位确认。同一个人接着指则不必再交接。 */
+    if (action.type !== 'toggle' && (G.actor(game) !== before || G.stage(game) !== at)) veiled = true;
     save();
     return result;
   }
@@ -108,6 +109,21 @@
     level = next;
     try { localStorage.setItem(LEVEL_KEY, level); } catch { /* 只在本页有效 */ }
     render();
+  }
+
+  /* 两个开关：对手自动揭图、声音，默认都开 */
+  const prefs = { auto: true, sound: true };
+  for (const k in prefs) try { prefs[k] = localStorage.getItem(`xinzhao-${k}`) !== '0'; } catch { /* 用默认 */ }
+  function flip(k) {
+    prefs[k] = !prefs[k];
+    try { localStorage.setItem(`xinzhao-${k}`, prefs[k] ? '1' : '0'); } catch { /* 只在本页有效 */ }
+    showPrefs();
+  }
+  function showPrefs() {
+    for (const [id, k, name] of [['menuAuto', 'auto', '自动揭图'], ['menuSound', 'sound', '声音']]) {
+      $(id).textContent = `${name}：${prefs[k] ? '开' : '关'}`;
+      $(id).setAttribute('aria-pressed', prefs[k]);
+    }
   }
 
   function beginNew(mode) {
@@ -164,6 +180,7 @@
     $('previewWord').textContent = now().topic.word;
     $('seats').hidden = at === 'pick' || at === 'final';
     $('minds').hidden = at !== 'pick' || gate;
+    $('stakes').hidden = at !== 'pick' || gate || !!game.demo;
     $('count').innerHTML = game.demo ? '示范局' : at === 'final' ? '四轮结束' : `第 ${game.rounds.length} / ${G.ROUNDS} 轮`;
     if (gate) renderGate();
     else if (page === 'table') {
@@ -173,7 +190,70 @@
     } else (game.demo ? renderDemoResult : renderResult)(at);
     $('hint').textContent = notice ? notice.text : $('hint').dataset.text;
     $('hint').classList.toggle('warn', !!(notice && notice.warn));
+    if (page === 'result' && at === 'scored') renderSeats(now().round); // 跳到结算时席位栏还停在跳之前
+    pace();
   }
+  /* 自动揭图：轮到对手时停一会儿再走一步。开着面板、切到后台、示范局都不走；点按钮可以不等。 */
+  const PACE_MS = 1800;
+  let paceTimer = 0;
+  function pace() {
+    clearTimeout(paceTimer);
+    const ready = () => prefs.auto && page === 'table' && !game.demo && !document.hidden && !document.querySelector('dialog[open]')
+      && G.stage(game) === 'reveal' && !G.isHuman(game, G.actor(game));
+    if (!ready()) return;
+    const { id, seq } = game;
+    paceTimer = setTimeout(() => {
+      if (!ready() || game.id !== id || !act({ type: 'ai' }, seq).ok) return;
+      render();
+      settle();
+    }, PACE_MS);
+  }
+
+  /* 三种短音：得星上行，坠落下行。浏览器不支持就静音。 */
+  let audio = null;
+  function chime(entry) {
+    if (!prefs.sound) return;
+    try {
+      audio ||= new AudioContext();
+      audio.resume();
+      const tones = entry.fell ? [330, 220] : entry.who.length === 2 ? [523, 659, 988] : [523, 659];
+      tones.forEach((hz, i) => {
+        const t = audio.currentTime + i * .1, o = audio.createOscillator(), g = audio.createGain();
+        o.type = 'triangle';
+        o.frequency.value = hz;
+        g.gain.setValueAtTime(.0001, t);
+        g.gain.exponentialRampToValueAtTime(.12, t + .015);
+        g.gain.exponentialRampToValueAtTime(.0001, t + .26);
+        o.connect(g).connect(audio.destination);
+        o.start(t);
+        o.stop(t + .28);
+      });
+    } catch { /* 静音 */ }
+  }
+
+  /* 星星从揭开的图飞到得星的席位，只是装饰，分数早已写好 */
+  function flyStars(entry) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const mid = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const [x, y] = mid($('grid').children[nth(entry.card) - 1]);
+    entry.gains.forEach((gain, s) => {
+      if (!gain) return;
+      const [tx, ty] = mid($('seats').children[s]);
+      const star = document.createElement('i');
+      star.className = 'flystar';
+      star.textContent = '★';
+      star.setAttribute('aria-hidden', 'true');
+      star.style.left = `${x}px`;
+      star.style.top = `${y}px`;
+      document.body.append(star);
+      star.animate([
+        { transform: 'translate(-50%,-50%) scale(.4)', opacity: 0 },
+        { transform: 'translate(-50%,-50%) scale(1.5)', opacity: 1, offset: .3 },
+        { transform: `translate(calc(-50% + ${tx - x}px), calc(-50% + ${ty - y}px)) scale(.7)`, opacity: 1 }
+      ], { duration: 620, delay: s * 60, easing: 'ease-in-out', fill: 'backwards' }).finished.finally(() => star.remove());
+    });
+  }
+
   const hint = text => { $('hint').dataset.text = text; };
 
   function renderHome() {
@@ -268,6 +348,7 @@
       pick.setAttribute('aria-label', `第 ${i + 1} 张，${XZScenes[id].alt}` +
         (mine.includes(id) ? '，你选过' : '') + (entry ? `，已揭开，${names(entry.who)}选了` : '') + (aim === id ? '，准备指这张' : ''));
       cell.classList.toggle('open', !!entry);
+      cell.classList.toggle('lone', !!entry && entry.fell);
       cell.classList.toggle('aim', aim === id);
       cell.classList.toggle('fresh', fresh && last.card === id);
       cell.classList.toggle('last', !!last && last.card === id && aim === null);
@@ -275,9 +356,13 @@
       if (entry) pick.insertAdjacentHTML('beforeend',
         `<span class="hits" aria-hidden="true">${entry.who.map(badge).join('')}${entry.fell ? '<i class="fell">坠落</i>' : ''}</span>`);
     });
+    if (fresh) {
+      chime(last);
+      flyStars(last);
+    }
     /* 双人局没人接手时不标暗选，未揭的图也就不压暗 */
     $('grid').classList.toggle('public', me === null);
-    hint(aim ? `准备指第 ${nth(aim)} 张，点下面的按钮确认` : narrate(round, myTurn));
+    hint(aim ? `准备指第 ${nth(aim)} 张，再点它一次或点下面的按钮` : narrate(round, myTurn));
     if (G.canSkip(game)) button('second', '跳到结算');
     button('action', done ? '看结算' : !human ? `看${seatName(round.turn)}指图`
       : !myTurn ? `我是${seatName(round.turn)}，看我的图`
@@ -286,12 +371,13 @@
 
   function narrate(round, myTurn) {
     const last = round.ledger.at(-1);
-    if (duo() && myTurn) return `${seatName(round.turn)}，点一张自己选的图`;
+    const again = !!last && last.seat === round.turn;
+    if (duo() && myTurn && !again) return `${seatName(round.turn)}，点一张自己选的图`;
     const parts = last ? [describe(last)] : [];
     if (round.phase === 'done') parts.push('没有人能再指图了');
     else {
       if (round.passed.length) parts.push(`${names(round.passed)}没有图可指，跳过`);
-      if (myTurn) parts.push(last ? '轮到你了' : '你先指，点一张自己选的图');
+      if (myTurn) parts.push(again ? '还是你，接着指' : last ? '轮到你了' : '你先指，点一张自己选的图');
       else if (G.isHuman(game, round.turn)) parts.push(`请把手机交给${seatName(round.turn)}`);
       else if (!last) parts.push(`这轮${seatName(round.turn)}先指`);
     }
@@ -306,23 +392,24 @@
     return `${head}，${names(entry.who)}都选了，各得 ${star} 星` + (out.length ? `（${names(out)}已坠落，不得星）` : '');
   }
 
+  const VOICE = { 物件: '先看到', 情绪: '感到', 构图: '留意到' };
   /* 揭开后才调用：对手各自看到了什么。只有一人选时，再说说别人为什么没选。 */
   function reasons(card, who, fell, table = now()) {
     const word = table.topic.word;
     const alone = who.length === 1;
     const lines = SEATS.filter(s => !G.isHuman(game, s) && (alone || who.includes(s))).map(s => {
       const { group, found, seen } = XZAI.outlook(word, card, s);
-      const head = `${seatName(s)}看${group}`;
+      const saw = list => `${seatName(s)}${VOICE[group]}${list.join('、')}`;
       if (who.includes(s)) {
-        if (found.length) return `${head}：${found.join('、')}${alone ? '，选了' : ''}`;
+        if (found.length) return `${saw(found)}，就选了`;
         const other = XZAI.whyPicked(word, card, s);
-        return other.length ? `${head}没有收获，靠的是${other.join('、')}` : `${head}没有收获，只是挑了最接近的`;
+        return other.length ? `${seatName(s)}不靠${group}，而是想到${other.join('、')}` : `${seatName(s)}没有把握，挑了最接近的`;
       }
-      if (!found.length) return `${head}：${seen.join('、')}，不搭题`;
-      return XZAI.nearMiss(word, card, s, game.level) ? `${head}：${found.join('、')}，但有更想选的` : `${head}：只有${found.join('、')}，把握不够`;
+      if (!found.length) return `${saw(seen)}，没联想到“${word}”`;
+      return XZAI.nearMiss(word, card, s, game.level) ? `${saw(found)}，也动心，但有更想选的` : `${saw(found)}，觉得有点像，没敢选`;
     });
     if (!lines.length) return '';
-    return `<small>${fell ? '<b>误判在哪</b>' : ''}${lines.map(l => `<span>${l}</span>`).join('')}</small>`;
+    return `<small>${fell ? '<b>为什么没有共鸣</b>' : ''}${lines.map(l => `<span>${l}</span>`).join('')}</small>`;
   }
 
   /* ---- 结算 ---- */
@@ -499,7 +586,17 @@
     }
     const problem = pointProblem(round, me, card);
     if (problem) say(WHY[problem], true);
-    else { aim = card; notice = null; }
+    else if (aim === card) {
+      /* 再点一次等于按下确认；双击太快的不算 */
+      if (performance.now() - aimedAt < SETTLE_MS) return;
+      act({ type: 'point', card });
+      render();
+      return settle();
+    } else {
+      aim = card;
+      aimedAt = performance.now();
+      notice = null;
+    }
     render();
   }
 
@@ -606,7 +703,7 @@
     render();
     $('previewPick').textContent = '';
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) cover(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cover(); else pace(); });
   window.addEventListener('pagehide', cover);
 
   $('grid').addEventListener('click', e => {
@@ -674,6 +771,7 @@
   });
   $('sealedGo').addEventListener('click', () => $('sealed').close());
   for (const id of ['sealed', 'confirm', 'menu']) $(id).addEventListener('close', settle);
+  for (const id of ['sealed', 'confirm', 'menu', 'preview']) $(id).addEventListener('close', pace);
 
   /* 链接只含种子和难度。剪贴板用不了时，把链接显示出来供长按复制。 */
   $('result').addEventListener('click', async e => {
@@ -707,8 +805,11 @@
     $('menuLevel').textContent = `难度${XZAI.LEVELS[game.level].name}：${XZAI.LEVELS[game.level].note}`;
     $('menuAgain').textContent = '这一局从头再来';
     $('menuAgain').dataset.sure = '';
+    showPrefs();
     open($('menu'));
   });
+  $('menuAuto').addEventListener('click', () => flip('auto'));
+  $('menuSound').addEventListener('click', () => flip('sound'));
   $('menuBack').addEventListener('click', () => $('menu').close());
   $('menuAgain').addEventListener('click', e => {
     if (!e.target.dataset.sure) {

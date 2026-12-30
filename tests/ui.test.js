@@ -67,7 +67,7 @@ test.after(() => {
 
 /* 种子 27（单人）：第一题“离开”，三名对手都选了 1、7，没有人选 2、3、4，小满选得最多；第二题“守护”。
    每个页面用独立的浏览器环境，互不共享存档。start 为空时停在首页，before 是页面脚本之前运行的代码。 */
-async function openPage(width, height, { seed = 27, start = '#action', before = '', context, query = '' } = {}) {
+async function openPage(width, height, { seed = 27, start = '#action', before = '', context, query = '', auto = false } = {}) {
   const { browserContextId } = context ? { browserContextId: context } : await send('Target.createBrowserContext');
   const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -75,6 +75,7 @@ async function openPage(width, height, { seed = 27, start = '#action', before = 
   for (const d of ['Page', 'Runtime', 'Log', 'Network']) await s(`${d}.enable`);
   await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
   await s('Emulation.setTouchEmulationEnabled', { enabled: true });
+  if (!auto) await s('Page.addScriptToEvaluateOnNewDocument', { source: 'try { localStorage.setItem("xinzhao-auto", "0") } catch {}' });
   if (before) await s('Page.addScriptToEvaluateOnNewDocument', { source: before });
   await s('Page.navigate', { url: `${origin}${BASE}?seed=${seed}${query}` });
   const js = async expression => {
@@ -137,7 +138,7 @@ const AUDIT = `(()=>{
 
 /* 文字没有被格子截掉，提示行没有撑开 */
 const FITS = `[...document.querySelectorAll('.minds, .seat, .who, .status, .hits, .hint, .board li, .log li')]
-  .filter(e => e.offsetWidth && (e.scrollWidth > e.clientWidth + 1 || (!e.matches('.who') && e.scrollHeight > e.clientHeight + 1))).map(e => e.className + e.textContent)`;
+  .filter(e => e.offsetWidth && (e.scrollWidth > e.clientWidth + 1 || (!e.matches('.who') && e.scrollHeight > e.clientHeight + 1))).map(e => e.className + e.textContent + [e.scrollWidth, e.clientWidth, e.scrollHeight, e.clientHeight, e.getBoundingClientRect().height])`;
 const seatStars = p => p.js('[...document.querySelectorAll(".seat b")].map(b => Number(b.textContent))');
 
 for (const [w, h] of [[320, 568], [390, 844], [430, 932], [390, 664]]) {
@@ -247,7 +248,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932], [390, 664]]) {
     const board = await p.js('[...document.querySelectorAll(".board .total")].map(e=>parseInt(e.textContent))');
     assert.deepEqual(board, live.slice().sort((x, y) => y - x));
     assert.equal(await p.js('document.querySelectorAll(".log small").length === document.querySelectorAll(".log li").length'), true, '每张图都有解释');
-    assert.match(await p.text('.log .miss small'), /误判.*阿陶看物件.*小满看情绪.*老顾看构图/);
+    assert.match(await p.text('.log .miss small'), /为什么没有共鸣.*阿陶.*小满.*老顾/);
     await p.shot('10-result');
     await p.js('document.querySelector(".miss").scrollIntoView()');
     await p.shot('10-reasons');
@@ -358,12 +359,12 @@ test('揭开前不解释，揭开后大图里能看到依据；同种子再开�
   await p.tap('#confirmLock'); await p.settle();
   await p.tap('#sealedGo'); await p.settle();
   await p.tap(zoom(6)); await p.settle();
-  assert.doesNotMatch(await p.text('#previewCaption'), /看物件|看情绪|看构图|都选了/, '没揭开的图不能透露对手');
+  assert.doesNotMatch(await p.text('#previewCaption'), /先看到|感到|留意到|不靠|没有把握|都选了/, '没揭开的图不能透露对手');
   await p.tap('#previewClose'); await p.settle();
   await p.tap(card(1));
   await p.tap('#action'); await p.settle();
   await p.tap(zoom(1)); await p.settle();
-  assert.match(await p.text('#previewCaption'), /各得 2 星.*阿陶看物件：/);
+  assert.match(await p.text('#previewCaption'), /各得 2 星.*阿陶(先看到|不靠物件)/);
   assert.deepEqual(await p.js(AUDIT), []);
   await p.shot('13-why');
   await p.close();
@@ -644,7 +645,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
         if (i === 1) {
           await p.tap(zoom(order[0])); await p.settle();
           assert.equal(await p.text('#previewPick'), '已揭开');
-          assert.doesNotMatch(await p.text('#previewCaption'), /看物件/);
+          assert.doesNotMatch(await p.text('#previewCaption'), /先看到|感到|留意到/);
           await p.tap('#previewClose'); await p.settle();
         }
         // 连点只走一步
@@ -860,6 +861,78 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     await bad.close();
   });
 }
+
+test('自动揭图：对手自己走，轮到真人停下；开着面板不走；可关', async () => {
+  const p = await openPage(390, 844, { auto: true });
+  assert.match(await p.text('#stakes'), /只有自己选就坠落/);
+  await pickAndLock(p, 1, 7);
+  await sleep(2200);
+  assert.equal((await saved(p)).log[0].moves.length, 0);
+  await p.tap('#sealedGo'); await p.settle();
+  await p.tap(card(1));
+  await p.tap(card(1));
+  assert.equal((await saved(p)).log[0].moves.length, 0, '快速双击不算确认');
+  await p.settle();
+  await p.tap(card(1)); await sleep(100);
+  assert.equal((await saved(p)).log[0].moves.length, 1, '再点一次等于确认');
+  await p.settle();
+  await p.tap('#menuOpen'); await sleep(2300);
+  assert.equal((await saved(p)).log[0].moves.length, 1, '开着菜单时不走');
+  await p.tap('#menuBack');
+  for (let i = 0; i < 80 && /^看.+指图$/.test(await p.text('#action')); i++) await sleep(100);
+  assert.ok((await saved(p)).log[0].moves.length > 1, '没点按钮也走了');
+  assert.match(await p.text('#action'), /点一张你选过的图|看结算/);
+  assert.equal(await p.js('document.querySelectorAll(".flystar").length') <= 4, true);
+  await sleep(900);
+  assert.equal(await p.js('document.querySelectorAll(".flystar").length'), 0, '飞星播完就清掉');
+  await p.tap('#menuOpen'); await p.settle();
+  await p.tap('#menuAuto'); await p.tap('#menuSound');
+  assert.equal(await p.text('#menuAuto') + await p.text('#menuSound'), '自动揭图：关声音：关');
+  assert.equal(await p.js('localStorage.getItem("xinzhao-auto")'), '0');
+  await p.close();
+});
+
+test('评审回归：跳到结算后席位栏与逐步旁观一致', async () => {
+  const p = await openPage(390, 844);
+  const bar = () => p.js('[...document.querySelectorAll(".seat .status")].map(e => e.textContent).join() + [...document.querySelectorAll(".seat b")].map(e => e.textContent).join()');
+  const start = async () => { await pickAndLock(p, 2); await p.tap('#sealedGo'); await p.settle(); await p.tap(card(2)); await p.tap('#action'); await p.settle(); };
+  await start();
+  await finishRound(p);
+  const slow = await bar();
+  await p.tap('#menuOpen'); await p.settle();
+  await p.tap('#menuAgain'); await p.settle(); await p.tap('#menuAgain'); await p.settle();
+  await start();
+  const before = await bar();
+  await p.tap('#second'); await p.settle();
+  assert.equal(await bar(), slow);
+  assert.notEqual(slow, before);
+  await p.close();
+});
+
+test('评审回归：双人局同一人连着指图时不再要求交接', async () => {
+  let again = 0;
+  for (const seed of [25, 31]) {
+    const p = await openPage(390, 844, { seed, start: '#second' });
+    for (const picks of [[1], [1, 2, 3, 4, 5, 6]]) { await p.tap('#action'); await p.settle(); await pickAndLock(p, ...picks); }
+    await p.tap('#sealedGo'); await p.settle();
+    for (let i = 0; i < 40 && await p.text('#action') !== '看结算'; i++) {
+      const d = await p.js('({ turn: document.querySelector(".seat.turn .badge").textContent, act: document.querySelector("#action").textContent })');
+      if (d.act === '点一张你选过的图') {
+        await p.tap(card(await ownCard(p)));
+        await p.tap('#action'); await p.settle();
+        const turn = await p.js('document.querySelector(".seat.turn .badge")?.textContent');
+        if (turn === d.turn) {
+          again++;
+          assert.equal(await p.text('#action'), '点一张你选过的图');
+          assert.match(await p.text('#hint'), /还是你，接着指/);
+          assert.deepEqual(await p.js(FITS), []);
+        } else assert.equal(await p.js(LEAKS), 0);
+      } else { await p.tap('#action'); await p.settle(); }
+    }
+    await p.close();
+  }
+  assert.ok(again > 0, '样本里确实出现过连续行动');
+});
 
 test('全程无控制台错误，也没有站外请求', () => {
   assert.deepEqual(problems, []);

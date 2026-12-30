@@ -32,6 +32,7 @@ svg { display: block; width: 100%; height: 100%; }
 .word { font-family: var(--song); font-size: clamp(34px, 5.6vh, 46px); font-weight: 700; line-height: 1.1; text-align: center; }
 .minds { display: flex; justify-content: center; gap: clamp(6px, 3vw, 16px); margin: 4px 0; font-size: 13px; white-space: nowrap; }
 .minds span { display: inline-flex; align-items: center; gap: 5px; }
+.stakes { margin-bottom: 4px; font-size: 13px; line-height: 1.4; text-align: center; color: var(--text); letter-spacing: -.01em; }
 .hint { min-height: 20px; font-size: 14px; text-align: center; color: var(--soft); }
 .hint.warn { color: var(--mark); font-weight: 600; }
 
@@ -88,6 +89,8 @@ main { flex: 1; min-height: 0; container-type: size; display: grid; grid-templat
 .revealing .aim .pick { box-shadow: 0 0 0 3px var(--ground), 0 0 0 6px var(--mark); }
 .aim { z-index: 1; }
 .aim .pick::after { content: "指" !important; }
+.revealing .lone .pick > svg { filter: brightness(.55) saturate(.6); }
+.flystar { position: fixed; z-index: 5; pointer-events: none; font-style: normal; font-size: 24px; line-height: 1; color: var(--mark); text-shadow: 0 0 4px #000; }
 .hits {
   position: absolute; left: 0; right: 0; bottom: 0; min-height: 26px; padding: 3px 1px; border-radius: 0 0 6px 6px;
   display: flex; justify-content: center; align-items: center; gap: 2px; background: rgba(10, 26, 22, .86);
@@ -102,6 +105,10 @@ main { flex: 1; min-height: 0; container-type: size; display: grid; grid-templat
   .card.fresh .hits > :nth-child(2) { animation-delay: .07s; }
   .card.fresh .hits > :nth-child(3) { animation-delay: .14s; }
   .card.fresh .hits > :nth-child(n+4) { animation-delay: .21s; }
+  .card.fresh.lone .pick > svg { animation: dim .5s ease-in; }
+  .card.fresh.lone { animation: drop .4s ease-out; }
+  @keyframes dim { from { filter: none; } }
+  @keyframes drop { 30% { transform: translateY(6px) rotate(1.5deg); } 60% { transform: translateY(-2px) rotate(-1deg); } }
   @keyframes unveil { from { opacity: .3; } }
   @keyframes land { from { opacity: 0; transform: scale(.4); } }
 }
@@ -116,7 +123,7 @@ main { flex: 1; min-height: 0; container-type: size; display: grid; grid-templat
 .result h2 { font-size: 15px; margin: 18px 0 6px; }
 .log li { display: flex; align-items: center; gap: 12px; padding: 5px 0; font-size: 14px; }
 .log svg { width: 44px; height: 55px; flex: none; border-radius: 4px; }
-.log span { min-width: 0; } .log small { display: block; margin-top: 3px; font-size: 13px; color: var(--soft); }
+.log { text-spacing-trim: space-all; } .log span { min-width: 0; } .log small { display: block; margin-top: 3px; font-size: 13px; color: var(--soft); }
 .log small span, .caption small span { display: block; }
 .log .miss { margin: 4px 0; padding: 8px; border-radius: 8px; background: var(--raised); }
 .log .miss small b { color: var(--mark); }
@@ -213,3 +220,4 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .result details[open] summary::after { content: "－"; }
 .result summary b { font-family: var(--song); font-size: 19px; }
 .result details h3 { font-size: 14px; margin: 14px 0 4px; }
+@media (max-height: 620px) { #menu { padding: 12px 14px; } #menu .rules { margin: 6px 0 8px; gap: 3px; font-size: 13px; } .menulevel { margin-bottom: 10px; font-size: 13px; } .stack { gap: 8px; } }
