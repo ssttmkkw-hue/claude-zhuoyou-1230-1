@@ -2302,3 +2302,78 @@ test('三百局的备份：复制只有几千字，贴到另一边全都在；�
   assert.deepEqual(await q.js(AUDIT), []);
   await q.close();
 });
+
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：和三位对手合起来看：选图前提一句、总榜能翻过去，数字与另算的一致，按主题也能看，刷新后还在`, async () => {
+    const { career } = require('../tools/rivals.js'), { LEANERS } = require('../tools/pairs.js');
+    const { XZRecord: B, XZRivals: V, XZSeats, XZThemes } = globalThis;
+    const past = career(LEANERS['只认感觉，杂念五成'], 3);
+    past.games.unshift({ key: 'solo|easy|5', kind: 'solo', level: 'easy', score: 12, won: 0 });
+    const p = await openPage(w, h, { seed: '2c-7', before: `if (!localStorage.getItem('xinzhao-book')) localStorage.setItem('xinzhao-book', ${JSON.stringify(JSON.stringify(past))})` });
+    const check = async () => assert.deepEqual(await p.js(AUDIT), []);
+    const saved = async () => B.read(await p.js('localStorage.getItem("xinzhao-book")'));
+    const wide = () => p.js('document.getElementById("albumBody").scrollWidth <= document.getElementById("albumBody").clientWidth && [...document.querySelectorAll("#albumLean .lean li, #albumLean .stars li")].every(e => e.scrollWidth <= e.clientWidth)');
+    const agree = async (book, theme) => {
+      const sum = V.read(book, theme?.words), of = s => XZSeats.solo[s].name;
+      const rows = await p.js('[...document.querySelectorAll("#albumLean .lean:first-of-type li")].map(e => e.textContent.replace(/\\s+/g, ""))');
+      assert.equal(rows.length, 3);
+      for (const b of sum.bots) {
+        const row = rows.find(r => r.includes(of(b.seat) + (b.seat === sum.closest ? '最合拍你' : '你')));
+        assert.ok(row && row.includes(`你选的${sum.picks}张里，${b.same}张和${of(b.seat)}想到一处；闭着眼选约${Math.round(b.luck)}张`), rows.join('\n'));
+        assert.equal(b.only.length ? row.includes(`${b.only.length}张只有你们俩想到`) : !row.includes('只有你们俩'), true);
+      }
+      assert.deepEqual(await p.js('[...document.querySelectorAll("#albumLean .stars li")].map(e => e.textContent)'), sum.stars.map(s => `${s.name}平均每轮 ${s.mean.toFixed(1)} 星，${s.rounds} 轮`));
+      assert.equal(await wide(), true);
+      return sum;
+    };
+    assert.equal(await p.text('#hint'), '最近和你最合拍的是小满，爱看情绪');
+    await check(); await p.shot('180-close-hint');
+    await p.tap(card(1));
+    assert.match(await p.text('#hint'), /^挑出别人也会想到的图/, '选了图就换回平常的说明');
+    await p.tap(card(1));
+    for (let i = 0; i < 4; i++) {
+      for (const n of [1, 2, 3, 4]) await p.tap(card(n));
+      await p.tap('#action'); await p.settle(); await p.tap('#confirmLock'); await p.settle(); await p.tap('#sealedGo'); await p.settle();
+      await finishRound(p);
+      await p.tap('#action'); await p.settle();
+    }
+    assert.equal(await p.text('#word'), '总榜');
+    assert.equal(await p.text('[data-rivals]'), '和他们的 4 局合起来看');
+    await bring(p, '[data-rivals]'); await check(); await p.shot('181-rival-more');
+    await p.tap('[data-rivals]'); await p.settle();
+    await check();
+    assert.ok(await p.js('(() => { const r = document.querySelector("#albumLean h2").getBoundingClientRect(), b = document.getElementById("albumBody").getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom < b.bottom; })()'), '直接翻到那段');
+    const book = await saved(), last = book.games.at(-1);
+    assert.equal(last.key, 'solo|normal|2c-7');
+    assert.deepEqual(last.p, ['0123', '0123', '0123', '0123']);
+    const all = await agree(book);
+    assert.equal(all.count, 4);
+    assert.match(await p.text('#albumLean > p:last-child'), /有 1 局是以前走完的/);
+    await p.shot('182-rivals');
+    await bring(p, '#albumLean .stars'); await p.shot('183-stars');
+    /* 翻到一个主题：只算那九个词，得星按词列 */
+    const at = XZThemes.findIndex(t => V.read(book, t.words).count > 1);
+    await p.tap(`[data-shelf="${at}"]`); await p.settle();
+    await agree(book, XZThemes[at]);
+    await p.tap('#rivalJump'); await p.settle(); await p.shot('184-rivals-theme');
+    await p.reload(); await p.settle();
+    await bring(p, '[data-rivals]'); await p.tap('[data-rivals]'); await p.settle();
+    assert.deepEqual(await agree(await saved()), all);
+    await p.tap('#bookOurs'); await p.settle();
+    assert.equal(await p.js('document.getElementById("rivalJump").hidden && !document.querySelector("#albumLean .stars")'), true, '两人图鉴里没有这段');
+    await p.close();
+  });
+}
+
+test('和三位对手：没有单人局时不提；只有旧局或只走完一局时说明还不够', async () => {
+  const { career } = require('../tools/rivals.js'), { LEANERS } = require('../tools/pairs.js');
+  const old = { key: 'solo|easy|5', kind: 'solo', level: 'easy', score: 12, won: 0 }, one = career(LEANERS['乱选'], 1);
+  for (const [games, want] of [[[], /^$/], [[old], /再走完一两局.*有 1 局是以前走完的/], [one.games, /再走完一两局/]]) {
+    const p = await openPage(320, 568, { seed: '', start: null, before: `localStorage.setItem('xinzhao-book', ${JSON.stringify(JSON.stringify({ games, album: {} }))})` });
+    await p.tap('#albumOpen'); await p.settle();
+    assert.match(await p.text('#albumLean'), want);
+    assert.equal(await p.js('document.getElementById("rivalJump").hidden'), true);
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.close();
+  }
+});

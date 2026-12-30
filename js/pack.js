@@ -8,7 +8,7 @@
   /* 种子的写法共 6 位：不足 60 的是前缀号，其余四种另算 */
   const DAY = 61, PLAIN = 62, OTHER = 63;
   const LEVELS = ['easy', 'normal', 'hard'];
-  const RAW = 0, SOLO = 1, DUO = 2, DAILY = 3, PAIR = 4, FAR = 5;
+  const RAW = 0, SOLO = 1, DUO = 2, DAILY = 3, PAIR = 4, FAR = 5, PICKED = 6;   // PICKED：记了选图的单人局和每日一题；7 留着，再多就要靠它转接
   const NONE = 0, SPOTS = 1, CARDS = 2;
 
   function writer() {
@@ -73,8 +73,13 @@
   function putGame(w, g, ctx) {
     const [mode, level, seed, rush] = g.key.split('|');
     const type = { solo: SOLO, duo: DUO, day: DAILY, pair: PAIR, far: FAR }[g.kind];
-    w.put(type, 3);
+    if (g.p) { w.put(PICKED, 3); w.put(g.kind === 'day' ? 1 : 0, 1); } else w.put(type, 3);
     putSeed(w, seed);
+    if (g.p) g.p.forEach(s => w.put([...s].reduce((n, at) => n + 2 ** Number(at), 0), 9));
+    if (g.p && type === SOLO) {   // 总分就是四轮之和，不必写
+      w.put(LEVELS.indexOf(level), 2); w.put(rush ? 1 : 0, 1); w.put(g.won, 1);
+      return g.each.forEach(n => w.int(n, 3));
+    }
     if (type === SOLO || type === DUO) {
       w.put(LEVELS.indexOf(level), 2); w.put(rush ? 1 : 0, 1); w.num(g.score, 5); w.put(g.won, 2);
     } else if (type === DAILY) {
@@ -101,10 +106,17 @@
     }
   }
   function takeGame(r, ctx) {
-    const type = r.put(3);
+    let type = r.put(3);
     if (type === RAW) return JSON.parse(r.text());
-    must(type <= FAR, '不认得的玩法');
+    must(type <= PICKED, '不认得的玩法');
+    const picked = type === PICKED;
+    if (picked) type = r.put(1) ? DAILY : SOLO;
     const seed = takeSeed(r);
+    const p = picked && [0, 1, 2, 3].map(() => { const n = r.put(9); return [...'012345678'].filter(at => n >> at & 1).join(''); });
+    if (picked && type === SOLO) {
+      const level = LEVELS[r.put(2)], rush = !!r.put(1), won = r.put(1), each = [0, 1, 2, 3].map(() => r.int(3));
+      return { key: ['solo', level, seed, ...(rush ? ['rush'] : [])].join('|'), kind: 'solo', level, score: each.reduce((a, b) => a + b), won, ...(rush && { rush }), each, p };
+    }
     if (type === SOLO || type === DUO) {
       const level = LEVELS[r.put(2)], rush = !!r.put(1), score = r.num(5), won = r.put(2), kind = type === SOLO ? 'solo' : 'duo';
       const key = [kind, level, seed, ...(rush ? ['rush'] : [])].join('|');
@@ -113,7 +125,7 @@
     if (type === DAILY) {
       const each = [0, 1, 2, 3].map(() => r.int(3)), rank = r.put(2) + 1, won = r.put(1), late = !!r.put(1);
       const marks = each.map(() => Array.from({ length: r.put(3) }, () => r.put(2)).join(''));
-      return { key: `solo|normal|${seed}`, kind: 'day', won, day: seed, score: each.reduce((a, b) => a + b), rank, each, marks, ...(late && { late }) };
+      return { key: `solo|normal|${seed}`, kind: 'day', won, day: seed, score: each.reduce((a, b) => a + b), rank, each, marks, ...(late && { late }), ...(p && { p }) };
     }
     const score = r.num(5), who = ctx.names[r.num(3) - 1], me = r.put(2) - 1, how = r.put(2);
     const g = { key: `pair|normal|${seed}`, kind: type === FAR ? 'far' : 'pair', score };

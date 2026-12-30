@@ -26,8 +26,19 @@
       const [a, b] = root.XZGame.humans(game).map(h => of(h).total);
       return { key, kind, score: Math.max(a, b), won: a === b ? 0 : a > b ? 1 : 2 };
     }
-    if (kind === 'day') return { key, kind, won: of(0).rank === 1 ? 1 : 0, ...root.XZDaily.report(game) };
-    return { key, kind, level: game.level, score: of(0).total, won: of(0).rank === 1 ? 1 : 0, ...(game.rush && { rush: true }) };
+    const p = game.rounds.map(({ topic, round }) => round.picks[0].map(c => topic.cards.indexOf(c)).sort((a, b) => a - b).join(''));
+    if (kind === 'day') return { key, kind, won: of(0).rank === 1 ? 1 : 0, ...root.XZDaily.report(game), p };
+    return { key, kind, level: game.level, score: of(0).total, won: of(0).rank === 1 ? 1 : 0, ...(game.rush && { rush: true }), each: of(0).each, p };
+  }
+  /* 单人局的 p 是自己各轮选了哪几张（在九张里的位置，从小到大），each 是各轮净分，给 js/rivals.js 合起来看用。
+     不成样子就去掉，分数照留。 */
+  const four = (list, ok) => Array.isArray(list) && list.length === 4 && list.every(ok);
+  const rising = s => typeof s === 'string' && /^[0-8]{1,6}$/.test(s) && [...s].every((c, i) => !i || c > s[i - 1]);
+  function soloed(g) {
+    if (g.kind === 'duo' || (g.p === undefined && (g.kind === 'day' || g.each === undefined))) return g;
+    if (four(g.p, rising) && four(g.each, Number.isInteger) && g.each.reduce((a, b) => a + b) === g.score) return g;
+    const { p, each, ...rest } = g;
+    return g.kind === 'day' ? { ...rest, each } : rest;
   }
 
   /* ---- 两人图鉴 ----
@@ -162,7 +173,7 @@
     const sound = m => Array.isArray(m) && m.length === 4 && m.every(r => r && words.has(r.w) && Array.isArray(r.c) && r.c.length <= 4 && r.c.every(art) && (r.k === undefined || art(r.k)));
     const placed = r => Array.isArray(r.p) && r.p.length === 2 && r.p.every(p => typeof p === 'string' && /^[0-8]{4}$/.test(p) && new Set(p).size === 4);
     book.games = book.games.map(g => {
-      if (!paired(g)) return g;
+      if (!paired(g)) return soloed(g);
       const { at, met, who, me, ...rest } = g;
       return named({ ...rest, ...(/^[0-9a-z]{1,9}$/.test(at) && sound(met) && { at, met: met.every(placed) ? met : bare(met) }), ...(SEATS.includes(me) && { me }) }, nameOf(who));
     });

@@ -321,6 +321,11 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .lean { display: grid; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }
 .lean li { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--raised); } .lean svg { flex: none; width: 64px; height: 80px; border-radius: 4px; }
 .lean b { display: flex; align-items: center; gap: 6px; font-size: 16px; } .lean span { display: block; text-wrap: pretty; margin-top: 4px; font-size: 14px; line-height: 1.5; }
+/* 单人局合起来看 */
+#rivalJump { display: block; margin: 0 auto; } #rivalJump[hidden] { display: none; } .result [data-rivals] { display: block; margin: 0 auto; }
+.lean em { padding: 1px 8px; border-radius: 10px; font-size: 13px; font-style: normal; color: var(--mark-ink); background: var(--mark); }
+.lean .pairs { display: flex; gap: 8px; } .lean .pairs i { font-size: 13px; font-style: normal; text-align: center; color: var(--soft); } .lean .pairs svg { width: 48px; height: 60px; margin-bottom: 2px; }
+.stars li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .leaf figcaption { margin-top: 3px; white-space: nowrap; } .leaf .kept svg { outline: 2px dashed var(--soft); outline-offset: -2px; }
 
 /* 异地默契与图鉴 */

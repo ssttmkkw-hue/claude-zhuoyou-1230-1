@@ -67,6 +67,25 @@ test('其余玩法和升级前的旧局也还原；写法特别的改存原文�
   assert.equal(JSON.stringify(back.games.map(x => x.met)), JSON.stringify(games.map(x => x.met)), '连次序也一样，才认得出是同一局');
 });
 
+test('记了选图的单人局和每日一题也还原；写坏的选图改存原文，不丢', () => {
+  const solo = { key: 'solo|hard|t2d-7|rush', kind: 'solo', level: 'hard', score: 7, won: 1, rush: true, each: [-3, 0, 12, -2], p: ['0', '012345', '3578', '48'] };
+  const day = { key: 'solo|normal|d20270105', kind: 'day', won: 0, day: 'd20270105', score: 9, rank: 2, each: [3, 5, 0, 1], marks: ['30', '320', '0', '2'], p: ['01', '135', '8', '7'] };
+  const games = [solo, { ...solo, key: 'solo|easy|27', level: 'easy', rush: undefined, won: 0 }, day, { ...day, key: 'solo|normal|d20270106', day: 'd20270106', late: true },
+    { ...solo, key: 'solo|hard|abc' }, { key: 'solo|easy|28', kind: 'solo', level: 'easy', score: 4, won: 0 }].map(g => JSON.parse(JSON.stringify(g)));
+  assert.deepEqual(B.restore(B.backup({ games, album: {} })).games, games);
+  const long = Array.from({ length: 500 }, (_, i) => ({ ...solo, key: `solo|hard|1c-${4e9 + i}|rush` }));
+  assert.ok(B.backup({ games: long, album: {} }).length < 11000);
+  /* 对不上的选图读的时候就去掉，分数留着 */
+  for (const bad of [{ p: ['10', '1', '2', '3'] }, { p: ['9', '1', '2', '3'] }, { p: ['0123456', '1', '2', '3'] }, { p: ['0', '1', '2'] }, { p: 'x' }, { each: [1, 2, 3, 4] }, { each: null }, { p: undefined }]) {
+    const { p, each, ...rest } = solo, raw = { ...solo, ...bad };
+    assert.deepEqual(B.read(JSON.stringify({ games: [raw] })).games, [JSON.parse(JSON.stringify(rest))]);
+    assert.deepEqual(B.restore(B.backup({ games: [JSON.parse(JSON.stringify(raw))], album: {} })).games, [JSON.parse(JSON.stringify(rest))]);
+  }
+  const { p, ...rest } = day;
+  assert.deepEqual(B.read(JSON.stringify({ games: [{ ...day, p: ['x'] }] })).games, [rest], '每日一题的各轮得星不受影响');
+  assert.deepEqual(B.restore('XZ2.ALBQAAAAcAj_URCVCDPfTgMVQBANQgSLHwQ0IAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.038u6tl').games, [{"key":"solo|hard|1c-7","kind":"solo","level":"hard","score":7,"won":1,"each":[-3,0,12,-2],"p":["0","012345","3578","48"]},{"key":"solo|normal|d20270105","kind":"day","won":0,"day":"d20270105","score":9,"rank":2,"each":[3,5,0,1],"marks":["30","320","0","2"],"p":["01","135","8","7"]}], '第 20 轮的写法以后也要读得出');
+});
+
 test('编号不能变：以前压好的备份，以后也要读得出', () => {
   const old = 'XZ1.eyJnYW1lcyI6W3sia2V5IjoicGFpcnxub3JtYWx8MWMtNyIsImtpbmQiOiJwYWlyIiwic2NvcmUiOjIwLCJhdCI6Im15YXNydW8wIiwibWV0IjpbeyJ3Ijoi56ul5bm0IiwiYyI6WyJwMDMiLCJwMDQiLCJwMzUiXSwicCI6WyIxMDIzIiwiMjEzNCJdfSx7InciOiLlvZLpgJQiLCJjIjpbInAwMSIsInAxNiIsInAxMjYiXSwicCI6WyIyMTM0IiwiMTAyMyJdfSx7InciOiLlhpLpmakiLCJjIjpbInAzMiIsInAyMCIsInAyNCJdLCJwIjpbIjEwMjMiLCIyMTM0Il19LHsidyI6IuenmOWvhiIsImMiOlsicDA5IiwicDA2IiwicDI3Il0sInAiOlsiMjEzNCIsIjEwMjMiXX1dLCJtZSI6MCwid2hvIjoi5bCP6ZuoIn1dLCJhbGJ1bSI6eyJwMDMiOlsi56ul5bm0Il0sInAwNCI6WyLnq6XlubQiXSwicDM1IjpbIuerpeW5tCJdLCJwMDEiOlsi5b2S6YCUIl0sInAxNiI6WyLlvZLpgJQiXSwicDEyNiI6WyLlvZLpgJQiXSwicDMyIjpbIuWGkumZqSJdLCJwMjAiOlsi5YaS6ZmpIl0sInAyNCI6WyLlhpLpmakiXSwicDA5IjpbIuenmOWvhiJdLCJwMDYiOlsi56eY5a-GIl0sInAyNyI6WyLnp5jlr4YiXX19.0sam096';
   const book = {"games":[{"key":"pair|normal|1c-7","kind":"pair","score":20,"at":"myasruo0","met":[{"w":"童年","c":["p03","p04","p35"],"p":["1023","2134"]},{"w":"归途","c":["p01","p16","p126"],"p":["2134","1023"]},{"w":"冒险","c":["p32","p20","p24"],"p":["1023","2134"]},{"w":"秘密","c":["p09","p06","p27"],"p":["2134","1023"]}],"me":0,"who":"小雨"}],"album":{"p03":["童年"],"p04":["童年"],"p35":["童年"],"p01":["归途"],"p16":["归途"],"p126":["归途"],"p32":["冒险"],"p20":["冒险"],"p24":["冒险"],"p09":["秘密"],"p06":["秘密"],"p27":["秘密"]}};

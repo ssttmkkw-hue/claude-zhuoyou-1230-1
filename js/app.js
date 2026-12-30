@@ -556,7 +556,8 @@
       hint(far() ? `选 ${XZPair.PICKS} 张朋友也会想到的图` : `${seatName(viewer())}，选 ${XZPair.PICKS} 张${seatName(1 - viewer())}也会想到的图`);
       return button('action', short ? `还差 ${short} 张` : '选好了，押一张', short);
     }
-    hint(duo() ? `${seatName(viewer())}，${GUIDE}` : GUIDE);
+    const close = duo() || n || game.demo ? null : closeBot();
+    hint(duo() ? `${seatName(viewer())}，${GUIDE}` : close ? `最近和你最合拍的是${seatName(close)}，爱看${XZAI.favours(close)}` : GUIDE);
     button('action', n ? `锁定 ${n} 张` : '先选一张图', !n);
   }
 
@@ -735,6 +736,18 @@
     return `<li>${badge(s)}<span>${seatName(s)}${XZVoices.MANNERS[s].bio}<small>偶尔为${XZAI.SOFT[s].name}心软，${n ? `这局有 ${n} 张就是这样多选的` : '这局倒没有'}</small></span></li>`;
   }).join('');
 
+  /* 单人局走完两局以上，可以去图鉴里合起来看 */
+  function rivalMore() {
+    const { count } = XZRivals.read(book);
+    return count > 1 ? `<button type="button" class="quiet" data-rivals>和他们的 ${count} 局合起来看</button>` : '';
+  }
+  /* 选图前提一句：最近几局里和谁最合拍。同一局只算一次 */
+  let mateKey = '', mateBot = null;
+  function closeBot() {
+    if (mateKey !== game.id) [mateKey, mateBot] = [game.id, XZRivals.read(book).closest];
+    return mateBot;
+  }
+
   /* 这轮最难得的共鸣：优先只有两人想到的，再挑大家平均最不容易想到的一张 */
   const rarest = tables => tables.flatMap(({ round, topic }, i) => round.ledger.filter(e => G.humans(game).some(h => e.gains[h])).map(e => ({ ...e, i, word: topic.word })))
     .sort((a, b) => a.who.length - b.who.length || XZAI.common(a.word, a.card) - XZAI.common(b.word, b.card))[0];
@@ -804,7 +817,7 @@
     if ($('result').dataset.key === key) return;
     $('result').dataset.key = key;
     if (at === 'final') {
-      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol>${duo() ? '' : versus()}${filedLine()}${treasure()}${daily() ? dayBox() : duo() ? '' : soloBox()}<h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol><h2>逐轮回看</h2>` +
+      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol>${duo() ? '' : versus()}${filedLine()}${treasure()}${daily() ? dayBox() : duo() ? '' : soloBox()}<h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol>${duo() ? '' : rivalMore()}<h2>逐轮回看</h2>` +
         game.rounds.map((table, i) => {
           const { rows, log } = roundReport(table);
           const mine = G.humans(game).map(h => `${seatName(h)} ${scores(table.round)[h].total} 星`).join('，');
@@ -1175,6 +1188,7 @@
     $('bookMine').setAttribute('aria-pressed', !ours);
     $('bookOurs').setAttribute('aria-pressed', ours);
     $('mateRename').hidden = $('albumTabs').hidden = true;
+    $('rivalJump').hidden = true;
     $('albumLean').innerHTML = '';
     $('albumClear').hidden = !book.games.length && !got;
     $('albumClear').textContent = '清空战绩与图鉴';
@@ -1188,8 +1202,28 @@
     if (leafing >= 0) $('albumGrid').innerHTML = wordShelf();
     else $('albumGrid').innerHTML = cards.sort((a, b) => !book.album[a] - !book.album[b]).map((c, i) => book.album[c]
       ? `<button type="button" data-leaf="${c}" aria-label="${XZScenes[c].alt}">${XZArt(c)}</button>` : `<span role="img" aria-label="第 ${i + 1} 格，还没收到">${i + 1}</span>`).join('');
+    $('albumLean').innerHTML = rivalsOver();
+    $('rivalJump').hidden = !$('albumLean').querySelector('.lean');
     $('albumRows').innerHTML = rows.map(r => `<li><b>${r.name}</b><span>${r.count} 局。${r.text}</span></li>`).join('') || `<li><span>${leafing < 0 ? '还没有走完的牌局。' : '还没有走完这个主题的牌局。'}</span></li>`;
   }
+  /* 单人局合起来看：和三位对手各想到一处几张、哪类词得星多、自己从哪儿想起。翻到某个主题时，只算那九个词，得星按词列 */
+  function rivalsOver() {
+    const theme = XZThemes[leafing], sum = XZRivals.read(book, theme?.words), n = sum.count;
+    if (!n && !sum.unknown) return '';
+    const head = `<h2>和三位对手</h2>`, old = sum.unknown ? `有 ${sum.unknown} 局是以前走完的，没记下选图，不算在内。` : '';
+    if (n < 2) return `${head}<p class="note">${theme && XZRivals.read(book).count > 1 ? '这类词再多玩一两局，就能合起来看。' : '一个人再走完一两局，就能看出你和谁更常想到一处。'}${old}</p>`;
+    const rows = sum.bots.slice().sort((a, b) => b.same - a.same).map(b => {
+      const only = b.only.slice().reverse(), kinds = [...new Map(only.map(x => [x.card, x])).values()].slice(0, 4);
+      return `<li><div><b><i class="badge s${b.seat}">${XZSeats.solo[b.seat].mark}</i> ${XZSeats.solo[b.seat].name}${b.seat === sum.closest ? '<em>最合拍</em>' : ''}</b>
+        <span>你选的 ${sum.picks} 张里，${b.same} 张和${XZSeats.solo[b.seat].name}想到一处；闭着眼选约 ${Math.round(b.luck)} 张。${b.soft ? `${XZSeats.solo[b.seat].name}为${XZAI.SOFT[b.seat].name}心软过 ${b.soft} 次。` : ''}</span>
+        ${only.length ? `<span>${only.length} 张只有你们俩想到${kinds.length < only.length ? '，最近的' : ''}：</span><span class="pairs">${kinds.map(x => `<i>${XZArt(x.card)}${x.word}</i>`).join('')}</span>` : ''}</div></li>`;
+    }).join('');
+    const me = XZLean.read(sum.rounds), like = me.group && [1, 2, 3].find(s => XZAI.favourite(s) === me.group);
+    return `${head}<p class="note">${theme ? `“${theme.name}”的 ${sum.rounds.length} 轮` : `最近 ${n} 局、${sum.rounds.length} 轮`}合起来算，三档难度都在内。${sum.closest ? '' : '还看不出和谁最合拍。'}</p><ul class="lean">${rows}</ul>
+      <h2>你多半从哪儿想起</h2><ul class="lean">${leanRow(me, '<i class="badge s0">你</i> 你')}</ul><p class="note">${like ? `${XZSeats.solo[like].name}看重的也是${XZAI.favours(like)}。` : ''}只按选过的图和画上的标注粗算。</p>
+      <h2>哪${theme ? '个' : '类'}词得星多</h2><ul class="albumrows stars">${sum.stars.map(s => `<li><b>${s.name}</b><span>平均每轮 ${s.mean.toFixed(1)} 星，${s.rounds} 轮</span></li>`).join('')}</ul>${old && `<p class="note">${old}</p>`}`;
+  }
+  $('rivalJump').addEventListener('click', () => $('albumLean').scrollIntoView());
   /* 两人图鉴：每个人一份，收两个人一起想到的图 */
   const mateLabel = who => who ? `和${who}` : '没写名字';
   function renderOurs(mates) {
@@ -1806,6 +1840,7 @@
     if (tile) return openChat(tile.dataset.talk);
     if (e.target.closest('[data-why]')) return showWhys(!whys);
     if (e.target.closest('[data-album]')) return openAlbum(themeNow());
+    if (e.target.closest('[data-rivals]')) return openAlbum(-1, null, 'albumLean');
     if (e.target.closest('[data-ours]')) return openAlbum(-1, mateNow(), e.target.closest('[data-ours="lean"]') ? 'albumLean' : '');
     if (e.target.closest('[data-mate]')) return openMate({ key: entryNow().key });
     if (e.target.id === 'posterOpen') return openPoster();
