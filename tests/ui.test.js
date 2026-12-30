@@ -1641,6 +1641,78 @@ test('备份与合并：复制、贴到另一个浏览器、残缺的说明、�
   await q.close();
 });
 
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：挑主题：四个词都在主题里，换题再来仍是这个主题，刷新后记得；可改回不限`, async () => {
+    const p = await openPage(w, h, { seed: '', start: null });
+    const wordsOf = () => p.js('JSON.parse(JSON.parse(localStorage.getItem("xinzhao-save")).data).seed');
+    assert.equal(await p.text('#themeOpen'), '主题：不限');
+    await p.tap('#themeOpen'); await p.settle();
+    assert.deepEqual(await p.js(AUDIT), []);
+    assert.equal(await p.js('document.querySelectorAll("#themeList button").length'), 5);
+    await p.shot('110-themes');
+    await p.tap('[data-theme="2"]'); await p.settle();
+    assert.equal(await p.text('#themeOpen'), '主题：奇遇');
+    assert.deepEqual(await p.js(AUDIT), []);
+    assert.equal(await p.js('document.getElementById("home").scrollHeight <= document.getElementById("home").clientHeight + 1'), true);
+    await p.shot('111-home-theme');
+    await p.reload(); await p.settle();
+    assert.equal(await p.text('#themeOpen'), '主题：奇遇');
+    await p.tap('#action'); await p.settle();
+    const seen = [], words = [];
+    for (let n = 1; n <= 4; n++) {
+      seen.push(...await p.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card)'));
+      words.push(await p.text('#word'));
+      if (n === 1) {
+        await p.tap('#menuOpen'); await p.settle();
+        assert.match(await p.text('#menuLevel'), /主题“奇遇”。难度标准/);
+        assert.deepEqual(await p.js(AUDIT), []);
+        await p.shot('112-menu-theme');
+        await p.tap('#menuBack'); await p.settle();
+      }
+      await pickAndLock(p, 1, 5);
+      await p.tap('#sealedGo'); await p.settle();
+      await finishRound(p);
+      await p.tap('#action'); await p.settle();
+    }
+    assert.equal(new Set(seen).size, 36);
+    assert.ok(await p.js(`${JSON.stringify(words)}.every(w => XZThemes[2].words.includes(w))`), words.join());
+    await p.tap('#action'); await p.settle();
+    assert.match(await wordsOf(), /^t3-/, '换题再来');
+    assert.ok(!words.includes(await p.text('#word')), '没有马上碰到刚玩过的词');
+    await p.tap('#menuOpen'); await p.settle(); await p.tap('#menuHome'); await p.settle();
+    await p.tap('#themeOpen'); await p.settle();
+    await p.tap('[data-theme="-1"]'); await p.settle();
+    await p.tap('#action'); await p.settle();
+    assert.match(await wordsOf(), /^(1b|2b|3)-/);
+    await p.close();
+  });
+}
+
+test('主题局发给朋友：首页说明主题，词图相同；两人默契与异地也按主题出题', async () => {
+  const p = await openPage(320, 568, { seed: 't1-9', start: null, query: '&level=hard' });
+  assert.match(await p.text('#invite'), /四个词都属于“人与人”/);
+  assert.equal(await p.js('document.getElementById("themeOpen").hidden'), true);
+  assert.deepEqual(await p.js(AUDIT), []);
+  await p.shot('113-theme-invite');
+  await p.tap('#action'); await p.settle();
+  assert.equal(await p.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card).join()'), await p.js('XZDeal.plan("t1-9", [1,2,3], undefined, "hard")[0].cards.join()'));
+  await p.close();
+  const q = await openPage(390, 844, { seed: '', start: null, before: 'try { localStorage.setItem("xinzhao-theme", "heart") } catch {}' });
+  const seedOf = () => q.js('JSON.parse(JSON.parse(localStorage.getItem("xinzhao-save")).data).seed');
+  for (const way of ['#waysHere', '#waysFar']) {
+    await q.tap('#third'); await q.settle();
+    await q.tap(way); await q.settle();
+    assert.match(await seedOf(), /^t4-/);
+    await q.tap('#menuOpen'); await q.settle();
+    assert.equal(await q.text('#menuLevel'), '主题“心事”。');
+    await q.tap('#menuHome'); await q.settle();
+  }
+  await q.close();
+  const r = await openPage(390, 844, { seed: '', start: null, before: 'try { localStorage.setItem("xinzhao-theme", "junk") } catch {}' });
+  assert.equal(await r.text('#themeOpen'), '主题：不限');
+  await r.close();
+});
+
 /* 每一份都要查自己跑过的页面 */
 nodeTest('全程无控制台错误，也没有站外请求', () => {
   assert.deepEqual(problems, []);

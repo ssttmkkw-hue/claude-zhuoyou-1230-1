@@ -26,7 +26,7 @@
       <p class="soft" id="invite" hidden></p>
       <div class="levelbox"><div class="levels" id="levels" role="group" aria-label="对手难度"></div><p class="soft" id="levelNote" role="status"></p></div>
       <p class="warnline" id="noSave" hidden>浏览器不让保存进度，本局无法续玩。请不要刷新页面。</p>
-      <button type="button" id="dayOpen"></button>
+      <div class="duty"><button type="button" id="themeOpen"></button><button type="button" id="dayOpen"></button></div>
       <button type="button" id="resume" hidden></button>
       <div class="links"><button type="button" class="quiet" id="demoOpen"></button><button type="button" class="quiet" id="albumOpen"></button><button type="button" class="quiet" id="rushPref"></button></div>
     </section>
@@ -94,6 +94,12 @@
     <button type="button" id="waysFar"><b>不在一处</b><span>你先选好四轮，把链接发给朋友接着选</span></button>
   </div>
   <div class="row"><button type="button" id="waysBack">返回</button></div>
+</dialog>
+
+<dialog id="themes" aria-labelledby="themesTitle">
+  <h2 id="themesTitle">想玩哪类词</h2>
+  <div class="choices" id="themeList"></div>
+  <div class="row"><button type="button" id="themesBack">返回</button></div>
 </dialog>
 
 <dialog id="day" aria-labelledby="dayTitle">

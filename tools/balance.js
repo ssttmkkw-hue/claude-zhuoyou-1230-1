@@ -1,5 +1,5 @@
 /* 平衡检查：让几种“替身玩家”各打若干局，看胜率、每轮得星和各词差异。
-   运行：node tools/balance.js [局数，默认 600] [第几册，默认 1]
+   运行：node tools/balance.js [局数，默认 600] [第几册，默认 1；1b、2b 是调平后的，t1–t4 是主题局]
    替身只看公开标注和自己的勾选，不看对手暗选。它们只是参照，不等于真人。 */
 'use strict';
 for (const f of ['rules', 'features', 'data', 'ai', 'deal', 'game']) require(`../js/${f}.js`);
@@ -41,7 +41,7 @@ function measure(name, n, { book = 1, ...options } = {}) {
   let win = 0, rank = 0, fell = 0, dark = 0;
   const mean = [0, 0, 0, 0], words = {};
   for (let i = 0; i < n; i++) {
-    const game = playOut(book > 1 ? `${book}-${i}` : `bal${i}`, PLAYERS[name], options), rows = G.totals(game);
+    const game = playOut(String(book) === '1' ? `bal${i}` : `${book}-${i}`, PLAYERS[name], options), rows = G.totals(game);
     const me = rows.find(r => r.seat === 0);
     if (me.rank === 1) win++;
     rank += me.rank;
@@ -60,7 +60,7 @@ function measure(name, n, { book = 1, ...options } = {}) {
 module.exports = { PLAYERS, playOut, measure };
 
 if (require.main === module) {
-  const n = Number(process.argv[2]) || 600, book = Number(process.argv[3]) || 1, pct = x => `${Math.round(x * 100)}%`.padStart(5);
+  const n = Number(process.argv[2]) || 600, book = process.argv[3] || 1, pct = x => `${Math.round(x * 100)}%`.padStart(5);
   for (const level of Object.keys(AI.LEVELS)) {
     console.log(`\n== ${AI.LEVELS[level].name}，各 ${n} 局\n第一 | 平均名次 | 坠落 | 黑暗 | 每轮星：玩家 / 三席`);
     let sample;

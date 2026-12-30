@@ -174,3 +174,11 @@ test('抢先一次：只在轮到对手时、每局一回；指完由那名对�
   assert.equal(used, 60);
   for (const o of [{}, { mode: 'duo', rush: true }]) assert.equal(G.create({ id: 'x', seed: 1, ...o }).rush, false);
 });
+
+test('主题局：单人双人都能走完，存档原样读回', () => {
+  for (const seed of ['t1-3', 't2-3', 't3-3', 't4-3']) for (const mode of ['solo', 'duo']) {
+    const game = playOut(mode, seed);
+    assert.ok(game.over);
+    assert.deepEqual(G.unpack(G.pack(game)), game);
+  }
+});

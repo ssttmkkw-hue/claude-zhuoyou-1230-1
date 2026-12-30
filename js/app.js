@@ -210,15 +210,25 @@
     }
   }
 
+  /* 想玩哪类词，-1 是不限 */
+  const THEME_KEY = 'xinzhao-theme';
+  let theme = -1;
+  try { theme = XZThemes.findIndex(t => t.id === localStorage.getItem(THEME_KEY)); } catch { /* 不限 */ }
+  function setTheme(next) {
+    theme = next;
+    try { localStorage.setItem(THEME_KEY, XZThemes[theme]?.id || ''); } catch { /* 只在本页有效 */ }
+    render();
+  }
+
   function beginNew(mode) {
-    const seed = !linkUsed && linkSeed || freshSeed(mode, level);
+    const seed = !linkUsed && linkSeed || freshSeed(mode, level, theme);
     linkUsed = true;
     begin(mode, seed, level);
   }
   /* 甲出一局异地默契：先自己选完四轮 */
-  function beginFar() {
+  function beginFar(atTheme = theme) {
     linkUsed = true;
-    begin('pair', freshSeed('pair', 'normal'), 'normal', { me: 0 });
+    begin('pair', freshSeed('pair', 'normal', atTheme), 'normal', { me: 0 });
   }
   /* 打开邀请就坐乙席接着选；打开回信坐甲席看结果，除非这封回信是自己寄的 */
   const replying = () => farLetter.hands.length === 1;
@@ -258,10 +268,11 @@
     if (Array.isArray(old) && old.every(r => typeof r?.seed === 'string' && Array.isArray(r.words))) recent = old;
   } catch { /* 从空的开始 */ }
   function remember() {
-    recent = [{ seed: game.seed, words: game.topics.map(t => t.word) }, ...recent.filter(r => r.seed !== game.seed)].slice(0, XZDeal.RECALL);
+    recent = [{ seed: game.seed, words: game.topics.map(t => t.word), cards: game.topics.flatMap(t => t.cards) }, ...recent.filter(r => r.seed !== game.seed)].slice(0, XZDeal.RECALL);
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* 只在本页有效 */ }
   }
-  const freshSeed = (mode, atLevel) => XZDeal.fresh(recent, roll, seed => deal(mode, seed, atLevel).topics.map(t => t.word));
+  const freshSeed = (mode, atLevel, atTheme) => XZDeal.fresh(recent, roll, seed => deal(mode, seed, atLevel).topics, atTheme);
+  const themeNow = () => XZDeal.themeOf(game.seed);   // “换题再来”仍用这局的主题
 
   /* ---- 渲染 ---- */
 
@@ -439,6 +450,7 @@
     $('albumOpen').textContent = `${first ? '我的' : ''}图鉴 ${collected()}`;
     $('rushPref').textContent = `抢先一次：${rush ? '开' : '关'}`;
     $('rushPref').setAttribute('aria-pressed', rush);
+    $('themeOpen').textContent = `主题：${XZThemes[theme]?.name || '不限'}`;
     $('demoOpen').textContent = first ? '第一次玩？看示范' : '看示范';
     const letter = !linkUsed && farLetter, dayLetter = !linkUsed && linkDay;
     const invited = !linkUsed && (!!farCode || !!linkSeed || !!askedDay);
@@ -446,6 +458,7 @@
     $('levels').parentElement.hidden = $('pitch').hidden = $('demoOpen').hidden = $('rushPref').hidden = !!letter;
     if (first && !rush) $('rushPref').hidden = true;   // 还没走完过一局，先不提试玩规则
     if (dayLetter) $('levels').parentElement.hidden = $('rushPref').hidden = true;
+    $('themeOpen').hidden = invited;   // 链接里的题是定好的
     $('dayOpen').hidden = !!letter || !!dayLetter;
     $('dayOpen').textContent = todayLine();
     $('invite').classList.toggle('soft', !letter);
@@ -455,6 +468,8 @@
       ? '这个链接不完整，或者图库已经更新，打不开。请朋友重新发一次；也可以先玩别的。' : linkPair
       ? '这个链接带着一局两人默契的题。选“两人默契”，词和图都与发来的那局相同，看哪一对更合拍。'
       : `这个链接带着一局题。选“${XZAI.LEVELS[linkLevel || 'normal'].name}”一个人玩，词、图和对手的勾选都与发来的那局相同${linkRush ? '，每人可以抢先一次' : ''}。`;
+    const linkTheme = XZThemes[XZDeal.themeOf(linkSeed)];
+    if (invited && linkTheme) $('invite').textContent += `四个词都属于“${linkTheme.name}”。`;
     const held = heldIn('main'), saved = held && { game: held };
     if (letter && saved && !ended(saved.game)) $('invite').textContent += '开始后，没玩完的上一局会被替换。';
     $('resume').hidden = !saved;
@@ -1204,9 +1219,9 @@
     if (game.demo) return demoNext(seq, false);
     const at = G.stage(game);
     if (at === 'sent') return sendOut();
-    if (at === 'final' && far()) return game.far.hands.length === 1 ? sendOut() : beginFar();
+    if (at === 'final' && far()) return game.far.hands.length === 1 ? sendOut() : beginFar(themeNow());
     if (at === 'final' && daily()) return sendOut();
-    if (at === 'final') return begin(game.mode, freshSeed(game.mode, game.level), game.level, null, game.rush);
+    if (at === 'final') return begin(game.mode, freshSeed(game.mode, game.level, themeNow()), game.level, null, game.rush);
     if (page === 'result') {
       if (!act({ type: 'next' }, seq).ok) return;
       page = G.stage(game) === 'final' ? 'result' : 'table';
@@ -1242,7 +1257,7 @@
       return settle();
     }
     if (game.demo) return demoNext(seq, true);
-    if (G.stage(game) === 'sent' || (G.stage(game) === 'final' && far())) return game.far.hands.length === 1 ? beginFar() : goHome();
+    if (G.stage(game) === 'sent' || (G.stage(game) === 'final' && far())) return game.far.hands.length === 1 ? beginFar(themeNow()) : goHome();
     if (G.stage(game) === 'final' && daily()) return goHome();
     if (G.stage(game) === 'final') return begin(game.mode, game.seed, game.level, null, game.rush);
     if (rushing || G.canRush(game)) {
@@ -1398,6 +1413,18 @@
   $('third').addEventListener('click', () => linkPair && !linkUsed ? beginNew('pair') : open($('ways')));
   $('waysHere').addEventListener('click', () => { $('ways').close(); beginNew('pair'); });
   $('waysFar').addEventListener('click', () => { $('ways').close(); beginFar(); });
+  $('themeOpen').addEventListener('click', () => {
+    $('themeList').innerHTML = [{ name: '不限', note: '什么词都有，换一局就换一批图' }, ...XZThemes].map((t, i) =>
+      `<button type="button" data-theme="${i - 1}" aria-pressed="${i - 1 === theme}"><b>${t.name}</b><span>${t.note}</span></button>`).join('');
+    open($('themes'));
+  });
+  $('themeList').addEventListener('click', e => {
+    const b = e.target.closest('[data-theme]');
+    if (!b) return;
+    $('themes').close();
+    setTheme(Number(b.dataset.theme));
+  });
+  $('themesBack').addEventListener('click', () => $('themes').close());
   $('waysBack').addEventListener('click', () => $('ways').close());
   $('confirmBack').addEventListener('click', () => $('confirm').close());
   $('confirm').addEventListener('click', e => {
@@ -1417,7 +1444,7 @@
     if (now().round) showSealed();
   });
   $('sealedGo').addEventListener('click', () => $('sealed').close());
-  for (const id of ['sealed', 'confirm', 'menu', 'ways', 'day']) $(id).addEventListener('close', settle);
+  for (const id of ['sealed', 'confirm', 'menu', 'ways', 'themes', 'day']) $(id).addEventListener('close', settle);
   for (const id of ['sealed', 'confirm', 'menu', 'preview']) $(id).addEventListener('close', pace);
 
   /* 链接只含种子和难度。剪贴板用不了时，把链接显示出来供长按复制。 */
@@ -1459,9 +1486,10 @@
       || (daily() && !dayDone(game.seed));   // 每日一题头一次的成绩算数，不能中途重来
     $('menuBack').textContent = demo ? '继续看示范' : '继续玩';
     $('menuHome').textContent = demo && shelf.page !== 'home' ? '退出示范，回到牌局' : '回首页';
-    $('menuLevel').hidden = demo || pair();
+    const themed = demo ? '' : XZThemes[themeNow()]?.name || '';
+    $('menuLevel').hidden = demo || (pair() && !themed);
     $('menuRules').innerHTML = ruleList();
-    $('menuLevel').textContent = `${daily() ? `${XZDaily.label(game.seed)}的每日一题${dayDone(game.seed) ? '，成绩已经记过' : '，走完这一遍就记成绩'}。` : ''}难度${XZAI.LEVELS[game.level].name}：${XZAI.LEVELS[game.level].note}`;
+    $('menuLevel').textContent = (themed ? `主题“${themed}”。` : '') + (pair() ? '' : `${daily() ? `${XZDaily.label(game.seed)}的每日一题${dayDone(game.seed) ? '，成绩已经记过' : '，走完这一遍就记成绩'}。` : ''}难度${XZAI.LEVELS[game.level].name}：${XZAI.LEVELS[game.level].note}`);
     $('menuAgain').textContent = '这一局从头再来';
     $('menuAgain').dataset.sure = '';
     showPrefs();

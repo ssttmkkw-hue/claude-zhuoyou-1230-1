@@ -201,11 +201,11 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .caption { text-align: center; font-size: 15px; min-height: 42px; text-wrap: balance; }
 #previewPrev, #previewNext { width: 60px; font-size: 22px; }
 
-#confirm, #sealed, #menu, #ways, #day {
+#confirm, #sealed, #menu, #ways, #themes, #day {
   width: min(100% - 24px, 456px); max-width: none; margin: auto auto max(12px, env(safe-area-inset-bottom));
   padding: 18px 16px 16px; border-radius: 14px; background: #1d4139;
 }
-#confirm h2, #sealed h2, #menu h2, #ways h2, #day h2 { font-size: 20px; }
+#confirm h2, #sealed h2, #menu h2, #ways h2, #themes h2, #day h2 { font-size: 20px; }
 #confirm p { color: var(--soft); font-size: 15px; }
 .thumbs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 14px 0 18px; }
 .thumbs svg { border-radius: 4px; }
@@ -219,7 +219,7 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 
 .stack { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 #menuBack, #menuAgain, #menuDemo[hidden] + #menuHome { grid-column: 1 / -1; }
-.stack button, #resume, #dayOpen { min-height: 48px; border-radius: 10px; font-size: 16px; }
+.stack button, #resume, .duty button { min-height: 48px; border-radius: 10px; font-size: 16px; }
 .stack button:not(.primary), #resume { background: var(--raised); }
 
 /* 首页与交接 */
@@ -230,7 +230,10 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .home .soft, .gate .soft { color: var(--soft); font-size: 14px; }
 .home .warnline { color: var(--mark); font-weight: 600; font-size: 14px; }
 .quiet { font-size: 15px; padding: 0 12px; color: var(--soft); text-decoration: underline; text-underline-offset: 4px; }
-#resume, #dayOpen { width: 100%; max-width: 360px; background: var(--raised); color: var(--mark); font-weight: 700; }
+#resume, .duty { width: 100%; max-width: 360px; } #resume, #dayOpen { background: var(--raised); color: var(--mark); font-weight: 700; }
+/* 主题与每日一题并排。每日一题的字数多时折成两行 */
+.duty { display: flex; gap: 8px; } .duty:not(:has(button:not([hidden]))) { display: none; }
+#themeOpen { flex: none; padding: 0 12px; background: var(--raised); } #dayOpen { flex: 1; min-width: 0; padding: 4px 8px; line-height: 1.25; text-wrap: balance; }
 .fan { --h: min(34cqh, 42cqw, 200px); display: flex; justify-content: center; padding: 12px 0; }
 .fan svg { height: var(--h); width: calc(var(--h) * .8); border-radius: 8px; flex: none; margin: 0 calc(var(--h) * -.06); box-shadow: 0 0 0 3px var(--ground); }
 .fan svg:nth-child(1) { transform: rotate(-9deg) translateY(4%); } .fan svg:nth-child(3) { transform: rotate(9deg) translateY(4%); }
@@ -291,7 +294,8 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .choices { display: grid; gap: 10px; margin: 14px 0; }
 .choices button { padding: 12px 14px; border-radius: 10px; text-align: left; background: var(--raised); }
 .choices b { display: block; font-size: 18px; } .choices span { font-size: 14px; color: var(--soft); }
-#waysBack { flex: 1; }
+#waysBack, #themesBack { flex: 1; }
+#themeList { gap: 6px; } #themeList button { padding: 8px 14px; } #themeList [aria-pressed="true"] { box-shadow: 0 0 0 3px var(--text); } #themeList [aria-pressed="true"] b::before { content: "✓ "; }
 .links { display: flex; flex-wrap: wrap; justify-content: center; }
 .filed { display: block; margin: 6px auto 0; }
 .bar h2 { font-size: 20px; color: var(--text); } .bar h2 b { font-family: inherit; font-size: 17px; color: var(--mark); font-variant-numeric: tabular-nums; }
@@ -336,5 +340,5 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
   .grid { gap: 10px; } .result { max-width: 640px; }
   #side h2 { font-size: 16px; line-height: 44px; } #side .rules { margin: 0; font-size: 15px; gap: 10px; }
   .hits .badge { width: 26px; height: 26px; font-size: 15px; }
-  #confirm, #sealed, #menu, #ways, #day { margin: auto; } #preview, #album { max-width: 640px; }
+  #confirm, #sealed, #menu, #ways, #themes, #day { margin: auto; } #preview, #album { max-width: 640px; }
 }

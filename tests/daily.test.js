@@ -38,6 +38,13 @@ test('一年的题：每天合格可重现，连着三天不重图，连着九�
   assert.ok(routes.size > 30, `三十六天里有 ${routes.size} 条不同路线`);
 });
 
+test('头两期已经有人做过，题目不变；第 3 期起用调平后的路线', () => {
+  const [a, b] = days(2);
+  assert.equal(XZDeal.chance(JSON.stringify([XZDeal.plan(a), XZDeal.plan(b)])), 0.6378166584763676);
+  assert.equal(XZDeal.stampOf(a, 2), XZDeal.stampOf('2-1', 2));
+  for (const seed of days(40).slice(2)) assert.equal(XZDeal.stampOf(seed, 2), XZDeal.stampOf(['1b-1', '2b-1', '3-1'][D.no(seed) % 3], 2), seed);
+});
+
 test('只有标准难度的单人局才算每日一题；存档能原样读回', () => {
   const g = G.create({ id: 'a', seed: FIRST });
   assert.equal(D.is(g), true);
