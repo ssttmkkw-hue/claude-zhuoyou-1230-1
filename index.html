@@ -14,7 +14,7 @@
     <div class="topline"><button type="button" id="menuOpen">菜单</button><p class="word" id="word"></p><p id="count"></p></div>
     <ol class="seats" id="seats" aria-label="四席" hidden></ol>
     <p class="minds" id="minds"></p>
-    <p class="stakes" id="stakes" hidden>两人选中各 3 星，三人以上各 2 星。<br>只有自己选就坠落；选得最多的人坠落还要扣星。</p>
+    <p class="stakes" id="stakes" hidden></p>
     <p class="hint" id="hint" role="status"></p>
   </header>
   <main>
@@ -22,7 +22,7 @@
       <div class="fan" id="homeArt" aria-hidden="true"></div>
       <h1>心照图鉴</h1>
       <p>看一个词，从九张图里挑出别人也会想到的。有人和你想到一处，就各自得星；只有你一个人选，就坠落。</p>
-      <p class="soft" id="about">一局四轮，三十六张图不重复。两人同机时轮流拿手机，另外两席由机器补上。</p>
+      <p class="soft" id="about">一局四轮，图不重复。两人对战时，另外两席由机器补上；两人默契没有对手，一起凑一本图鉴。</p>
       <p class="soft" id="invite" hidden></p>
       <div class="levelbox"><div class="levels" id="levels" role="group" aria-label="对手难度"></div><p class="soft" id="levelNote" role="status"></p></div>
       <p class="warnline" id="noSave" hidden>浏览器不让保存进度，本局无法续玩。请不要刷新页面。</p>
@@ -33,7 +33,8 @@
     <div class="grid" id="grid" role="group" aria-label="九张图" hidden></div>
     <div class="result" id="result" tabindex="0" role="region" aria-label="结算" hidden></div>
   </main>
-  <footer><button id="second" type="button" hidden></button><button class="primary" id="action" type="button"></button></footer>
+  <aside id="side" aria-label="规则与记录"></aside>
+  <footer><button id="third" type="button" hidden></button><button id="second" type="button" hidden></button><button class="primary" id="action" type="button"></button></footer>
 </div>
 
 <dialog id="preview" aria-labelledby="previewCaption">
@@ -51,7 +52,7 @@
 
 <dialog id="confirm" aria-labelledby="confirmTitle">
   <h2 id="confirmTitle"></h2>
-  <p>锁定后不能再改。</p>
+  <p id="confirmNote"></p>
   <div class="thumbs" id="confirmThumbs"></div>
   <div class="row">
     <button type="button" id="confirmBack">再想想</button>
@@ -73,12 +74,7 @@
 
 <dialog id="menu" aria-labelledby="menuTitle">
   <h2 id="menuTitle">怎么玩</h2>
-  <ul class="rules">
-    <li>每轮从九张图里秘密勾选 1–6 张，锁定后四席轮流指图。</li>
-    <li>正好两人选中，各得 3 星；三人以上，各得 2 星。只有自己选了，就坠落，本轮不再指图也不再得星。</li>
-    <li>独自选得最多的人在黑暗里。坠落后，每张得过星的图扣 1 星。</li>
-    <li>四轮净得星相加，同分同名次。</li>
-  </ul>
+  <ul class="rules" id="menuRules"></ul>
   <p class="menulevel" id="menuLevel"></p>
   <div class="stack">
     <button type="button" class="primary" id="menuBack">继续玩</button>
@@ -98,6 +94,7 @@
 <script src="js/ai.js"></script>
 <script src="js/deal.js"></script>
 <script src="js/game.js"></script>
+<script src="js/pair.js"></script>
 <script src="js/demo.js"></script>
 <script src="js/app.js"></script>
 </body>

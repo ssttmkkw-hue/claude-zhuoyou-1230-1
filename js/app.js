@@ -1,18 +1,23 @@
 (function () {
   'use strict';
   const { MAX_PICKS, remaining, pointProblem, scores, standings } = XZRules;
-  const G = XZGame;
+  /* 两人默契用另一套规则，接口同名，按这局的玩法转过去 */
+  const G = { ...XZGame, unpack: text => XZGame.unpack(text) || XZPair.unpack(text) };
+  for (const k of ['act', 'stage', 'actor', 'humans', 'isHuman', 'canSkip', 'pack']) {
+    G[k] = (g, ...rest) => (g.mode === 'pair' ? XZPair : XZGame)[k](g, ...rest);
+  }
   const SEATS = [0, 1, 2, 3];
   const $ = id => document.getElementById(id);
   const LENS = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l4.5 4.5"/></svg>';
   const GUIDE = `挑出别人也会想到的图，1–${MAX_PICKS} 张`;
-  const FULL = `最多 ${MAX_PICKS} 张，先取消一张再选`;
+  const full = () => pair() ? `正好 ${XZPair.PICKS} 张，先取消一张再选` : `最多 ${MAX_PICKS} 张，先取消一张再选`;
 
   /* 网址带 ?seed=… 时第一局用指定的种子，同一种子的题目和对手完全一样 */
   const query = new URLSearchParams(location.search);
   const linkSeed = query.get('seed') || '';
   const linkLevel = Object.hasOwn(XZAI.LEVELS, query.get('level') || '') ? query.get('level') : '';
-  const link = linkLevel ? `${linkSeed}&${linkLevel}` : linkSeed;   // 存档用它认出是不是同一个链接
+  const linkPair = !!linkSeed && query.get('mode') === 'pair';
+  const link = linkPair ? `${linkSeed}&pair` : linkLevel ? `${linkSeed}&${linkLevel}` : linkSeed;   // 存档用它认出是不是同一个链接
   let linkUsed = false;     // 链接里的那局只开一次，之后首页发新题
   let game = null;          // 整局状态，只经 G.act 改变
   let page = 'home';        // home 首页；table 牌桌；result 本轮结算或总榜
@@ -74,7 +79,8 @@
   const badge = s => `<i class="badge s${s}">${seatOf(s).mark}</i>`;
   const names = list => list.map(seatName).join('、');
   const nth = (card, entry = now()) => entry.topic.cards.indexOf(card) + 1;
-  const duo = () => game.mode === 'duo';
+  const pair = () => game.mode === 'pair';
+  const duo = () => game.mode !== 'solo';   // 两个人轮流拿手机，要遮屏
 
   /* 屏幕前是谁。双人局里只有确认接手的行动者才算，其余时候为 null，画面只剩公开信息。 */
   function viewer() {
@@ -132,7 +138,7 @@
     begin(mode, seed, level);
   }
   function begin(mode, seed, atLevel) {
-    game = G.create({ id: Date.now().toString(36), seed, mode, level: atLevel });
+    game = (mode === 'pair' ? XZPair : G).create({ id: Date.now().toString(36), seed, mode, level: atLevel });
     enter();
     save(true);
     render();
@@ -174,39 +180,42 @@
     $('grid').hidden = page !== 'table' || gate;
     $('result').hidden = page !== 'result';
     button('second', '');
+    button('third', '');
     if (home) return renderHome();
     if (gate || page === 'result') $('grid').innerHTML = '';
-    $('word').textContent = at === 'final' ? '总榜' : now().topic.word;
+    $('word').textContent = at === 'final' ? (pair() ? '图鉴' : '总榜') : now().topic.word;
     $('previewWord').textContent = now().topic.word;
-    $('seats').hidden = at === 'pick' || at === 'final';
-    $('minds').hidden = at !== 'pick' || gate;
+    $('seats').hidden = at === 'pick' || at === 'final' || pair();
+    $('minds').hidden = at !== 'pick' || gate || pair();
     $('stakes').hidden = at !== 'pick' || gate || !!game.demo;
+    $('stakes').innerHTML = pair() ? STAKES.pair : STAKES.duel;
     $('count').innerHTML = game.demo ? '示范局' : at === 'final' ? '四轮结束' : `第 ${game.rounds.length} / ${G.ROUNDS} 轮`;
     if (gate) renderGate();
     else if (page === 'table') {
       buildGrid();
-      (at === 'pick' ? renderPick : renderReveal)();
+      (at === 'pick' ? renderPick : pair() ? renderPairReveal : renderReveal)();
       if (game.demo) renderDemo();
-    } else (game.demo ? renderDemoResult : renderResult)(at);
+    } else (game.demo ? renderDemoResult : pair() ? renderPairResult : renderResult)(at);
     $('hint').textContent = notice ? notice.text : $('hint').dataset.text;
     $('hint').classList.toggle('warn', !!(notice && notice.warn));
-    if (page === 'result' && at === 'scored') renderSeats(now().round); // 跳到结算时席位栏还停在跳之前
+    if (page === 'result' && at === 'scored' && !pair()) renderSeats(now().round); // 跳到结算时席位栏还停在跳之前
+    renderSide(at);
     pace();
   }
   /* 自动揭图：轮到对手时停一会儿再走一步。开着面板、切到后台、示范局都不走；点按钮可以不等。 */
-  const PACE_MS = 1800;
+  const PACE_MS = 1800, FLIP_MS = 1100;
   let paceTimer = 0;
   function pace() {
     clearTimeout(paceTimer);
     const ready = () => prefs.auto && page === 'table' && !game.demo && !document.hidden && !document.querySelector('dialog[open]')
-      && G.stage(game) === 'reveal' && !G.isHuman(game, G.actor(game));
+      && G.stage(game) === 'reveal' && (pair() ? now().shown > 0 : !G.isHuman(game, G.actor(game)));
     if (!ready()) return;
     const { id, seq } = game;
     paceTimer = setTimeout(() => {
-      if (!ready() || game.id !== id || !act({ type: 'ai' }, seq).ok) return;
+      if (!ready() || game.id !== id || !act({ type: pair() ? 'flip' : 'ai' }, seq).ok) return;
       render();
       settle();
-    }, PACE_MS);
+    }, pair() ? FLIP_MS : PACE_MS);
   }
 
   /* 三种短音：得星上行，坠落下行。浏览器不支持就静音。 */
@@ -232,13 +241,12 @@
   }
 
   /* 星星从揭开的图飞到得星的席位，只是装饰，分数早已写好 */
-  function flyStars(entry) {
+  function flyStars(card, targets) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const mid = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-    const [x, y] = mid($('grid').children[nth(entry.card) - 1]);
-    entry.gains.forEach((gain, s) => {
-      if (!gain) return;
-      const [tx, ty] = mid($('seats').children[s]);
+    const [x, y] = mid($('grid').children[nth(card) - 1]);
+    targets.forEach((target, s) => {
+      const [tx, ty] = mid(target);
       const star = document.createElement('i');
       star.className = 'flystar';
       star.textContent = '★';
@@ -254,6 +262,35 @@
     });
   }
 
+  const STAKES = {
+    duel: '两人选中各 3 星，三人以上各 2 星。<br>只有自己选就坠落；选得最多的人坠落还要扣星。',
+    pair: `各选 ${XZPair.PICKS} 张，再押一张最有把握的。<br>两人都选的图得 1 分，押中一次多 1 分。`
+  };
+  const rules = list => list.map(t => `<li>${t}</li>`).join('');
+  const RULES = {
+    duel: rules([
+      '每轮从九张图里秘密勾选 1–6 张，锁定后四席轮流指图。',
+      '正好两人选中，各得 3 星；三人以上，各得 2 星。只有自己选了，就坠落，本轮不再指图也不再得星。',
+      '独自选得最多的人在黑暗里。坠落后，每张得过星的图扣 1 星。',
+      '四轮净得星相加，同分同名次。']),
+    pair: rules([
+      `每轮两人各自秘密选 ${XZPair.PICKS} 张图，再从里面押一张最有把握的。`,
+      '两人都选的图得 1 分，收进图鉴。押的图对方也选了，再加 1 分。',
+      '揭晓后聊聊不同的图，可以一起收下一张，作纪念，不计分。',
+      `四轮合计，满分 ${XZPair.MOST} 分。没有输赢。`])
+  };
+
+  /* 宽屏右栏：选图时放规则，揭图时放记录，都是公开信息。窄屏不显示。 */
+  function renderSide(at) {
+    if (page !== 'table' || at === 'pick' || game.demo) {
+      $('side').innerHTML = `<h2>${game.demo ? '规则' : '这局的规则'}</h2><ul class="rules">${pair() ? RULES.pair : RULES.duel}</ul>`;
+      return;
+    }
+    const lines = pair() ? XZPair.open(now()).map(x => describePair(x)) : now().round.ledger.map(e => describe(e));
+    $('side').innerHTML = `<h2>揭图记录</h2><ol class="rules">${lines.map(l => `<li>${l}</li>`).join('') || '<li>还没有揭开的图</li>'}</ol>`;
+    $('side').scrollTop = $('side').scrollHeight;
+  }
+
   const hint = text => { $('hint').dataset.text = text; };
 
   function renderHome() {
@@ -264,14 +301,17 @@
     const invited = !!linkSeed && !linkUsed;
     $('invite').hidden = !invited;
     $('about').hidden = invited;
-    if (invited) $('invite').textContent = `这个链接带着一局题。选“${XZAI.LEVELS[linkLevel || 'normal'].name}”一个人玩，词、图和对手的勾选都与发来的那局相同。`;
+    if (invited) $('invite').textContent = linkPair
+      ? '这个链接带着一局两人默契的题。选“两人默契”，词和图都与发来的那局相同，看哪一对更合拍。'
+      : `这个链接带着一局题。选“${XZAI.LEVELS[linkLevel || 'normal'].name}”一个人玩，词、图和对手的勾选都与发来的那局相同。`;
     const saved = game ? { game } : load();
     $('resume').hidden = !saved;
     if (saved) {
       const g = saved.game;
-      $('resume').textContent = g.over ? '看上一局总榜' : `继续上一局（${g.mode === 'duo' ? '双人' : '单人'}${XZAI.LEVELS[g.level].name}，第 ${g.rounds.length} 轮）`;
+      $('resume').textContent = g.over ? (g.mode === 'pair' ? '看上一局的图鉴' : '看上一局总榜') : `继续上一局（${g.mode === 'pair' ? '两人默契' : (g.mode === 'duo' ? '双人' : '单人') + XZAI.LEVELS[g.level].name}，第 ${g.rounds.length} 轮）`;
     }
-    button('second', '两人同机');
+    button('second', '两人对战');
+    button('third', '两人默契');
     button('action', '一个人玩');
   }
 
@@ -297,13 +337,18 @@
 
   function renderPick() {
     const picks = picksOf(viewer()), n = picks.length;
-    $('count').innerHTML += `<span>已选 <b>${n}</b> / ${MAX_PICKS}</span>`;
-    $('minds').innerHTML = SEATS.filter(s => !G.isHuman(game, s)).map(s => `<span>${badge(s)}${seatName(s)}看${XZAI.favours(s)}</span>`).join('');
+    $('count').innerHTML += `<span>已选 <b>${n}</b> / ${pair() ? XZPair.PICKS : MAX_PICKS}</span>`;
+    if (!pair()) $('minds').innerHTML = SEATS.filter(s => !G.isHuman(game, s)).map(s => `<span>${badge(s)}${seatName(s)}看${XZAI.favours(s)}</span>`).join('');
     now().topic.cards.forEach((id, i) => {
       const b = $('grid').children[i].querySelector('.pick');
       b.setAttribute('aria-pressed', picks.includes(id));
       b.setAttribute('aria-label', `第 ${i + 1} 张，${XZScenes[id].alt}`);
     });
+    if (pair()) {
+      const short = XZPair.PICKS - n;
+      hint(`${seatName(viewer())}，选 ${XZPair.PICKS} 张${seatName(1 - viewer())}也会想到的图`);
+      return button('action', short ? `还差 ${short} 张` : '选好了，押一张', short);
+    }
     hint(duo() ? `${seatName(viewer())}，${GUIDE}` : GUIDE);
     button('action', n ? `锁定 ${n} 张` : '先选一张图', !n);
   }
@@ -358,7 +403,7 @@
     });
     if (fresh) {
       chime(last);
-      flyStars(last);
+      flyStars(last.card, [...$('seats').children].filter((_, s) => last.gains[s]));
     }
     /* 双人局没人接手时不标暗选，未揭的图也就不压暗 */
     $('grid').classList.toggle('public', me === null);
@@ -401,6 +446,7 @@
       const { group, found, seen } = XZAI.outlook(word, card, s);
       const saw = list => `${seatName(s)}${VOICE[group]}${list.join('、')}`;
       if (who.includes(s)) {
+        if (XZAI.quirky(word, card, s, table.round.picks[s], game.level)) return `${seatName(s)}一见${XZAI.SOFT[s].name}就心软，明知和“${word}”不太像也选了`;
         if (found.length) return `${saw(found)}，就选了`;
         const other = XZAI.whyPicked(word, card, s);
         return other.length ? `${seatName(s)}不靠${group}，而是想到${other.join('、')}` : `${seatName(s)}没有把握，挑了最接近的`;
@@ -453,6 +499,12 @@
       ? `<small>其中 ${only.length} 张没有第三个人选</small><span class="pairs">${only.slice(0, 5).map(XZArt).join('')}</span>` : ''}</span></li>`).join('');
   }
 
+  /* 四轮之后说说每名机器对手的习惯，下一局可以拿来用 */
+  const tempers = () => SEATS.filter(s => !G.isHuman(game, s)).map(s => {
+    const n = game.rounds.reduce((sum, { topic, round }) => sum + round.picks[s].filter(c => XZAI.quirky(topic.word, c, s, round.picks[s], game.level)).length, 0);
+    return `<li>${badge(s)}<span>${seatName(s)}先看${XZAI.favours(s)}，偶尔为${XZAI.SOFT[s].name}心软<small>${n ? `这局有 ${n} 张就是这样多选的` : '这局没有因此多选'}</small></span></li>`;
+  }).join('');
+
   function renderResult(at) {
     const key = `${game.id}.${game.seq}`;
     const sums = G.totals(game);
@@ -467,7 +519,7 @@
     if ($('result').dataset.key === key) return;
     $('result').dataset.key = key;
     if (at === 'final') {
-      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol><h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>逐轮回看</h2>` +
+      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol><h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol><h2>逐轮回看</h2>` +
         game.rounds.map((table, i) => {
           const { rows, log } = roundReport(table);
           const mine = G.humans(game).map(h => `${seatName(h)} ${scores(table.round)[h].total} 星`).join('，');
@@ -481,6 +533,106 @@
         <p class="note">机器对手先在图里找和提示词有关的东西，把握够了才选。情绪是预先标注的，和你的感受不同很正常。</p>`;
     }
     $('result').scrollTop = 0;
+  }
+
+  /* ---- 两人默契 ---- */
+
+  function describePair({ card, who, bets, points }, table = now()) {
+    const head = `第 ${nth(card, table)} 张`;
+    if (who.length === 2) return `${head}，两人都选了${bets.length === 2 ? '，还都押了它' : bets.length ? `，${names(bets)}押中` : ''}，得 ${points} 分`;
+    return `${head}，只有${names(who)}选${bets.length ? '，还押了它' : ''}`;
+  }
+
+  function renderPairReveal() {
+    const table = now(), open = XZPair.open(table), last = open.at(-1);
+    const done = G.stage(game) === 'scored';
+    const beat = `${game.id}.${game.rounds.length}.${open.length}`;
+    const fresh = !!last && beat !== shownBeat;
+    shownBeat = beat;
+    $('grid').classList.add('public');
+    $('count').innerHTML += `<span>本轮 <b>${XZPair.points(table)}</b> 分</span>`;
+    table.topic.cards.forEach((id, i) => {
+      const cell = $('grid').children[i], pick = cell.querySelector('.pick');
+      const entry = open.find(x => x.card === id);
+      pick.setAttribute('aria-pressed', false);
+      pick.setAttribute('aria-label', `第 ${i + 1} 张，${XZScenes[id].alt}${entry ? `，${names(entry.who)}选了` : ''}`);
+      cell.classList.toggle('open', !!entry);
+      cell.classList.toggle('lone', !!entry && entry.who.length === 1);
+      cell.classList.toggle('both', !!entry && entry.who.length === 2);
+      cell.classList.toggle('fresh', fresh && last.card === id);
+      cell.classList.toggle('last', !!last && last.card === id);
+      cell.querySelector('.hits')?.remove();
+      if (entry) pick.insertAdjacentHTML('beforeend', `<span class="hits" aria-hidden="true">${entry.who.map(badge).join('')}${entry.bets.length ? `<i class="fell">${'押'.repeat(entry.bets.length)}</i>` : ''}</span>`);
+    });
+    if (fresh) {
+      chime({ fell: last.who.length === 1, who: last.bets.length ? [0, 1] : [0, 1, 2] });
+      if (last.points) flyStars(last.card, Array(last.points).fill($('count')));
+    }
+    hint(!last ? '都选好了。把手机放在中间，两个人一起看' : describePair(last) + (done ? '。都揭开了' : ''));
+    if (!done) button('second', '直接看结果');
+    button('action', done ? '看这轮的默契' : last ? '揭下一张' : '一起揭晓');
+  }
+
+  function renderPairPreview() {
+    const id = now().topic.cards[previewAt], entry = XZPair.open(now()).find(x => x.card === id);
+    $('previewArt').innerHTML = XZArt(id);
+    $('previewCaption').textContent = `${previewAt + 1} / 9　${entry ? describePair(entry) : XZScenes[id].alt}`;
+    $('previewPick').textContent = entry ? '已揭开' : G.stage(game) === 'scored' ? '两人都没选' : '还没揭开';
+    $('previewPick').setAttribute('aria-disabled', true);
+  }
+
+  /* 话头：给只有一人选的图配一个开口的问题。同一张图每次都一样。 */
+  const TALK = [
+    (a, b, w) => `${a}，这张哪里让你想到“${w}”？`,
+    (a, b, w) => `${b}先猜猜，${a}为什么选它？`,
+    (a, b, w) => `${a}，你先看到的是画里的什么？`,
+    (a, b, w) => `${b}，要是给它换个词，你会写什么？`
+  ];
+  function talk({ card, who, bets }, word) {
+    const a = seatName(who[0]), b = seatName(1 - who[0]);
+    return bets.length ? `${a}最有把握的就是它。${b}，你当时看到了什么？` : TALK[Math.floor(XZAI.chance(game.seed, card) * TALK.length)](a, b, word);
+  }
+
+  function pairReport(table, live) {
+    const all = XZPair.pages(table), both = all.filter(x => x.points), lone = all.filter(x => !x.points);
+    const list = both.map(x => `<li>${XZArt(x.card)}<span>${describePair(x, table)}</span></li>`).join('');
+    const rest = lone.map(x => {
+      const kept = table.keep === x.card;
+      return `<li>${XZArt(x.card)}<span>${badge(x.who[0])} 只有${seatName(x.who[0])}选${x.bets.length ? '，还押了它' : ''}${live ? `<small>${talk(x, table.topic.word)}</small>` : ''}</span>${live
+        ? `<button type="button" class="keep" data-keep="${x.card}" aria-pressed="${kept}" aria-label="${kept ? '放回' : '收下'}第 ${nth(x.card, table)} 张">${kept ? '✓ 已收' : '收下'}</button>` : kept ? '<em>聊过后收下</em>' : ''}</li>`;
+    }).join('');
+    return `<h2>想到一处</h2>${both.length ? `<ol class="log">${list}</ol>` : '<p class="soft">这轮没有重合。下面这些图正好聊聊。</p>'}` +
+      (lone.length ? `<h2>各有所见</h2>${live ? '<p class="soft">聊一聊，可以一起收下一张。只作纪念，不计分。</p>' : ''}<ol class="log">${rest}</ol>` : '');
+  }
+
+  function renderPairResult(at) {
+    const table = now(), box = $('result');
+    const key = `${game.id}.${game.rounds.length}.${at}`, again = box.dataset.key === key, top = box.scrollTop;
+    const sum = XZPair.total(game);
+    if (at === 'final') {
+      hint(`四轮共 ${sum} 分，满分 ${XZPair.MOST} 分`);
+      button('second', '同题重玩');
+      button('action', '换题再来');
+      if (again) return;
+      const album = game.rounds.map(t => {
+        const both = XZPair.pages(t).filter(x => x.points);
+        const cards = both.map(x => `<figure>${XZArt(x.card)}<figcaption>${x.bets.length === 2 ? '都押了' : x.bets.length ? `${names(x.bets)}押中` : '都选了'}</figcaption></figure>`).join('') +
+          (t.keep ? `<figure class="kept">${XZArt(t.keep)}<figcaption>聊来的</figcaption></figure>` : '');
+        return `<section class="leaf"><h3>${t.topic.word}<small>${XZPair.points(t)} 分</small></h3>${cards ? `<div>${cards}</div>` : '<p class="soft">这一页还空着</p>'}</section>`;
+      }).join('');
+      const found = game.rounds.flatMap(t => XZPair.pages(t).filter(x => x.points));
+      const hit = found.reduce((n, x) => n + x.bets.length, 0);
+      box.innerHTML = `<div class="crest"><b>${XZPair.title(sum)}</b><p>${found.length} 张想到一处，八次押图中了 ${hit} 次。</p><p class="soft">两人都闭着眼选，平均约 ${Math.round(XZPair.LUCK)} 分。</p></div>${album}
+        <h2>逐轮回看</h2>${game.rounds.map((t, i) => `<details><summary>第 ${i + 1} 轮 <b>${t.topic.word}</b> ${XZPair.points(t)} 分</summary>${pairReport(t)}</details>`).join('')}
+        <div class="share"><p>发给另一对朋友，看谁更合拍。</p><button type="button" id="share">复制这局的链接</button><input id="shareUrl" readonly aria-label="这局的链接" hidden></div>`;
+    } else {
+      const both = XZPair.pages(table).filter(x => x.points);
+      hint(both.length ? `${both.length} 张想到一处，这轮得 ${XZPair.points(table)} 分` : '这轮没有想到一处');
+      button('action', game.rounds.length < XZPair.ROUNDS ? `开始第 ${game.rounds.length + 1} 轮` : '看我们的图鉴');
+      box.innerHTML = pairReport(table, true) + (game.rounds.length > 1 ? `<p class="sofar">前 ${game.rounds.length} 轮合计 ${sum} 分</p>` : '');
+    }
+    box.dataset.key = key;
+    box.scrollTop = again ? top : 0;
   }
 
   /* ---- 示范局 ----
@@ -564,7 +716,7 @@
     if (game.demo) return demoOnly();
     if (viewer() === null) return { ok: false, reason: 'veiled' };
     const result = act({ type: 'toggle', card });
-    if (result.reason === 'full') say(FULL, true);
+    if (result.reason === 'full') say(full(), true);
     render();
     return result;
   }
@@ -627,7 +779,8 @@
       return settle();
     }
     if (at === 'pick') return askLock();
-    if (!G.isHuman(game, G.actor(game))) act({ type: 'ai' }, seq);
+    if (pair()) act({ type: 'flip' }, seq);
+    else if (!G.isHuman(game, G.actor(game))) act({ type: 'ai' }, seq);
     else if (aim) act({ type: 'point', card: aim }, seq);
     else {
       say('先点一张你选过、还没揭开的图', true);
@@ -646,17 +799,37 @@
 
   function askLock() {
     const { picks } = now().desk;
-    if (!picks.length) {
-      say('至少选 1 张才能锁定', true);
+    if (pair() ? picks.length < XZPair.PICKS : !picks.length) {
+      say(pair() ? `要选满 ${XZPair.PICKS} 张` : '至少选 1 张才能锁定', true);
       return render();
     }
     notice = null;
     render();
     $('confirmTitle').textContent = `锁定这 ${picks.length} 张？`;
-    $('confirmThumbs').innerHTML = now().topic.cards.filter(id => picks.includes(id)).map(XZArt).join('');
+    const mine = now().topic.cards.filter(id => picks.includes(id));
+    $('confirm').classList.toggle('betting', pair());
+    $('confirmNote').textContent = pair() ? `${seatName(1 - viewer())}也选了它，就多得 1 分。锁定后不能再改。` : '锁定后不能再改。';
+    $('confirmThumbs').innerHTML = pair()
+      ? mine.map(id => `<button type="button" data-bet="${id}" aria-pressed="false" aria-label="押第 ${nth(id)} 张，${XZScenes[id].alt}">${XZArt(id)}</button>`).join('')
+      : mine.map(XZArt).join('');
+    if (pair()) $('confirmTitle').textContent = '押一张最有把握的';
+    placeBet(null);
     $('confirmLock').dataset.seq = game.seq;
     open($('confirm'));
   }
+
+  /* 两人默契：锁定前先押一张 */
+  let bet = null;
+  function placeBet(card) {
+    bet = card;
+    for (const b of $('confirmThumbs').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.bet === card);
+    $('confirmLock').textContent = !pair() ? '确定锁定' : bet ? `押第 ${nth(bet)} 张并锁定` : '先点一张图';
+    $('confirmLock').setAttribute('aria-disabled', pair() && !bet);
+  }
+  $('confirmThumbs').addEventListener('click', e => {
+    const b = e.target.closest('[data-bet]');
+    if (b) placeBet(b.dataset.bet);
+  });
 
   function showSealed() {
     const { round } = now();
@@ -669,6 +842,7 @@
   }
 
   function renderPreview(message) {
+    if (pair() && G.stage(game) !== 'pick') return renderPairPreview();
     const { round, topic } = now(), me = viewer();
     const id = topic.cards[previewAt];
     const picked = picksOf(me).includes(id);
@@ -697,8 +871,8 @@
   function cover() {
     if (page === 'home' || !duo() || viewer() === null) return;
     veiled = true;
-    aim = notice = null;
-    $('confirmThumbs').innerHTML = '';
+    aim = notice = bet = null;
+    $('confirmThumbs').innerHTML = $('confirmLock').textContent = '';
     for (const id of ['preview', 'confirm']) if ($(id).open) $(id).close();
     render();
     $('previewPick').textContent = '';
@@ -715,11 +889,16 @@
       return;
     }
     const pick = e.target.closest('.pick');
+    if (pick && pair() && G.stage(game) !== 'pick') {
+      previewAt = nth(pick.dataset.card) - 1;
+      renderPreview();
+      return open($('preview'));
+    }
     if (pick) (now().round ? aimAt : toggle)(pick.dataset.card);
   });
 
   $('previewPick').addEventListener('click', () => {
-    if (game.demo) return;
+    if (game.demo || $('previewPick').getAttribute('aria-disabled') === 'true') return;
     const { round, topic } = now(), card = topic.cards[previewAt];
     if (round) {
       if (viewer() === null || pointProblem(round, viewer(), card)) return;
@@ -727,7 +906,7 @@
       $('preview').close();
       return;
     }
-    renderPreview(toggle(card).reason === 'full' ? FULL : '');
+    renderPreview(toggle(card).reason === 'full' ? full() : '');
   });
   $('previewPrev').addEventListener('click', () => stepPreview(-1));
   $('previewNext').addEventListener('click', () => stepPreview(1));
@@ -754,6 +933,7 @@
 
   $('action').addEventListener('click', () => advance(Number($('action').dataset.seq)));
   $('second').addEventListener('click', () => second(Number($('second').dataset.seq)));
+  $('third').addEventListener('click', () => beginNew('pair'));
   $('confirmBack').addEventListener('click', () => $('confirm').close());
   $('confirm').addEventListener('click', e => {
     if (e.target !== $('confirm')) return;
@@ -761,9 +941,10 @@
     if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) $('confirm').close();
   });
   $('confirmLock').addEventListener('click', () => {
-    const result = act({ type: 'lock' }, Number($('confirmLock').dataset.seq));
+    if (pair() && !bet) return;
+    const result = act({ type: 'lock', bet }, Number($('confirmLock').dataset.seq));
     $('confirm').close();
-    $('confirmThumbs').innerHTML = '';
+    $('confirmThumbs').innerHTML = $('confirmLock').textContent = '';
     if (!result.ok) return;
     render();
     settle();
@@ -775,8 +956,14 @@
 
   /* 链接只含种子和难度。剪贴板用不了时，把链接显示出来供长按复制。 */
   $('result').addEventListener('click', async e => {
+    const keep = e.target.closest('[data-keep]');
+    if (keep) {
+      act({ type: 'keep', card: keep.dataset.keep });
+      render();
+      return $('result').querySelector(`[data-keep="${keep.dataset.keep}"]`).focus({ preventScroll: true });
+    }
     if (e.target.id !== 'share') return;
-    const url = `${location.href.split(/[?#]/)[0]}?seed=${encodeURIComponent(game.seed)}&level=${game.level}`;
+    const url = `${location.href.split(/[?#]/)[0]}?seed=${encodeURIComponent(game.seed)}&${pair() ? 'mode=pair' : `level=${game.level}`}`;
     try {
       await navigator.clipboard.writeText(url);
       e.target.textContent = '已复制，去粘贴给朋友';
@@ -801,7 +988,8 @@
     $('menuDemo').hidden = $('menuAgain').hidden = demo;
     $('menuBack').textContent = demo ? '继续看示范' : '继续玩';
     $('menuHome').textContent = demo && shelf.page !== 'home' ? '退出示范，回到牌局' : '回首页';
-    $('menuLevel').hidden = demo;
+    $('menuLevel').hidden = demo || pair();
+    $('menuRules').innerHTML = pair() ? RULES.pair : RULES.duel;
     $('menuLevel').textContent = `难度${XZAI.LEVELS[game.level].name}：${XZAI.LEVELS[game.level].note}`;
     $('menuAgain').textContent = '这一局从头再来';
     $('menuAgain').dataset.sure = '';

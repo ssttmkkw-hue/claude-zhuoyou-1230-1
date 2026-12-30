@@ -3,7 +3,7 @@
    judge 也供测试复核已收录的题组。 */
 'use strict';
 for (const f of ['features', 'data', 'ai', 'deal']) require(`../js/${f}.js`);
-const { XZFeatures: F, XZTones: T, XZWords, XZDeal } = globalThis;
+const { XZFeatures: F, XZTones: T, XZWords, XZDeal, XZAI } = globalThis;
 const SEEDS = 40;
 
 const tone = (id, kind) => F[id].mood.some(m => T[kind].includes(m));
@@ -19,7 +19,8 @@ function judge(word, cards, seeds = SEEDS) {
   if (plain < 4) bad.push(`点题的物件太少 ${plain}/4`);
   let suits = 0, duo = 0, tension = 0, lean = 0, thin = 0;
   for (let i = 0; i < seeds; i++) {
-    const rivals = Object.values(XZDeal.rivalsFor(word, cards, `vet${i}`));
+    /* 只看稳定的偏好；偶尔多选的心头好不参与预审 */
+    const rivals = [1, 2, 3].map(seat => XZAI.choosePicks({ word, cards, seat, seed: `vet${i}`, quirk: false }));
     const votes = cards.map(c => rivals.filter(p => p.includes(c)).length);
     if (XZDeal.suits(rivals)) suits++;
     if (XZDeal.suits([rivals[0], rivals[2]])) duo++;

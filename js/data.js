@@ -8,7 +8,8 @@
   /* 双人局由第二位玩家顶替小满，坐在对面，两人隔一手轮流 */
   root.XZSeats = {
     solo: seats({ name: '你', mark: '你' }, { name: '小满', mark: '满' }),
-    duo: seats({ name: '甲', mark: '甲' }, { name: '乙', mark: '乙' })
+    duo: seats({ name: '甲', mark: '甲' }, { name: '乙', mark: '乙' }),
+    pair: [{ name: '甲', mark: '甲' }, { name: '乙', mark: '乙' }]
   };
   root.XZWords = [
     word('归途', '列车 房子 灯 路', '温暖 思念', '伸向远处 留着空位'),

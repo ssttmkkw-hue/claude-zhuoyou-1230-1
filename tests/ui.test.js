@@ -47,6 +47,8 @@ test.before(async () => {
   });
   ws = new WebSocket(url);
   await new Promise(r => { ws.onopen = r; });
+  /* 浏览器中途退出时立刻报错，不要一直等 */
+  ws.onclose = () => { for (const w of waiting.values()) w.reject(new Error('浏览器连接断开')); waiting.clear(); };
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) {
@@ -120,7 +122,7 @@ const AUDIT = `(()=>{
   const scope = document.querySelector('dialog[open]') || document, bad = [];
   for (const b of scope.querySelectorAll('button')) {
     const r = b.getBoundingClientRect();
-    if (!r.width || b.closest('details, .share')) continue;
+    if (!r.width || b.closest('details, .share, .log')) continue;
     const name = b.getAttribute('aria-label') || b.textContent;
     if (r.width < 44 || r.height < 44) bad.push(name + ' 太小 ' + r.width + 'x' + r.height);
     if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(name + ' 超出视口');
@@ -446,6 +448,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     assert.deepEqual(await p.js(FITS), []);
     await p.shot('22-final');
     assert.equal(await p.js('document.querySelectorAll(".rapport li").length'), 3);
+    assert.match(await p.text('.tempers'), /阿陶先看物件，偶尔为船心软.*小满.*小动物.*老顾.*月亮/);
     await p.js('document.querySelector("details:nth-of-type(2)").scrollIntoView({ block: "center" })');
     await p.tap('details:nth-of-type(2) summary');
     assert.equal(await p.js('document.querySelector("details:nth-of-type(2)").open'), true);
@@ -819,7 +822,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     // 剪贴板可用时写入链接，不可用时显示出来
     await p.js('Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async t => { window.copied = t; } } })');
     await p.js('document.getElementById("share").scrollIntoView({ block: "center" })');
-    assert.deepEqual(await p.js(AUDIT.replace("querySelectorAll('button')", "querySelectorAll('#share')").replace('details, .share', 'details')), []);
+    assert.deepEqual(await p.js(AUDIT.replace("querySelectorAll('button')", "querySelectorAll('#share')").replace('details, .share, .log', 'details')), []);
     await p.tap('#share'); await sleep(50);
     const url = await p.js('window.copied');
     assert.equal(url, `${origin}${BASE}?seed=27&level=hard`);
@@ -933,6 +936,203 @@ test('评审回归：双人局同一人连着指图时不再要求交接', async
   }
   assert.ok(again > 0, '样本里确实出现过连续行动');
 });
+
+/* 两人默契：甲乙各选四张并押一张。返回两人选的图号 */
+async function pairPicks(p, first, second) {
+  for (const [picks, bet] of [first, second]) {
+    assert.equal(await p.js(LEAKS), 0);
+    assert.equal(await p.js('document.querySelectorAll(".pick").length'), 0, '交接时图也卸掉');
+    await p.tap('#action'); await p.settle();
+    assert.equal(await p.picked(), '');
+    for (const n of picks) await p.tap(card(n));
+    await p.tap('#action'); await p.settle();
+    await p.tap(`#confirmThumbs button:nth-child(${bet})`);
+    await p.tap('#confirmLock'); await p.settle();
+  }
+}
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：两人默契四轮到图鉴、收图、刷新、同题重玩`, async () => {
+    const p = await openPage(w, h, { start: '#third' });
+    const check = async () => { assert.deepEqual(await p.js(AUDIT), []); assert.deepEqual(await p.js(FITS), []); };
+    const deal = () => p.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card).join()');
+    assert.match(await p.text('#gate'), /请交给甲/);
+    await check();
+    // 第一轮逐步核对
+    await p.tap('#action'); await p.settle();
+    const first = await deal();
+    await check(); await p.shot('60-pair-pick');
+    for (const n of [1, 2, 3]) await p.tap(card(n));
+    await p.tap('#action');
+    assert.equal(await p.isOpen('confirm'), false);
+    assert.match(await p.text('#hint'), /要选满 4 张/);
+    await p.tap(card(4)); await p.tap(card(5));
+    assert.equal(await p.picked(), '1,2,3,4');
+    assert.match(await p.text('#hint'), /正好 4 张/);
+    await p.tap('#action'); await p.settle();
+    await p.tap('#confirmLock');
+    assert.equal(await p.isOpen('confirm'), true, '没押图不能锁定');
+    await p.tap('#confirmThumbs button:nth-child(3)');
+    await p.tap('#confirmThumbs button:nth-child(2)');
+    assert.equal(await p.text('#confirmLock'), '押第 2 张并锁定');
+    await check(); await p.shot('61-pair-bet');
+    await p.tap('#confirmLock'); await p.settle();
+    assert.match(await p.text('#gate'), /请交给乙/);
+    assert.equal(await p.js(LEAKS), 0);
+    assert.doesNotMatch(await p.text('#confirm'), /第 \d 张/, '押了哪张也不留在页面里');
+    await p.reload();
+    assert.match(await p.text('#gate'), /请交给乙/);
+    await p.tap('#action'); await p.settle();
+    for (const n of [2, 3, 5, 6]) await p.tap(card(n));
+    await p.tap('#action'); await p.settle();
+    await p.tap('#confirmThumbs button:nth-child(4)');
+    await p.tap('#confirmLock'); await p.settle();
+    assert.equal(await p.text('#action'), '一起揭晓');
+    assert.equal(await p.js('document.querySelectorAll(".hits").length'), 0);
+    await check(); await p.shot('62-pair-ready');
+    await p.tap(card(1)); await p.settle();
+    assert.equal(await p.text('#previewPick'), '还没揭开');
+    await p.tap('#previewClose'); await p.settle();
+    // 按摆放顺序翻，押的两张（2、6）最后
+    const opened = () => p.js('[...document.querySelectorAll(".card")].filter(c => c.querySelector(".hits")).map(c => [...c.parentNode.children].indexOf(c) + 1).join()');
+    for (const [want, points] of [['1', 0], ['1,3', 1], ['1,3,4', 1], ['1,3,4,5', 1], ['1,2,3,4,5', 3], ['1,2,3,4,5,6', 3]]) {
+      const at = await p.centre('#action');
+      await p.tapAt(...at); await p.tapAt(...at); await p.settle();
+      assert.equal(await opened(), want);
+      assert.match(await p.text('#count'), new RegExp(`本轮 ${points} 分`));
+      await check();
+    }
+    await p.shot('63-pair-open');
+    await p.tap('#action'); await p.settle();
+    assert.match(await p.text('#hint'), /2 张想到一处，这轮得 3 分/);
+    assert.equal(await p.js('document.querySelectorAll("[data-keep]").length'), 4);
+    await check(); await p.shot('64-pair-talk');
+    await p.js('document.querySelector("li:last-child > [data-keep]").scrollIntoView({ block: "center" })');
+    const top = await p.js('document.getElementById("result").scrollTop');
+    await p.tap('li:last-child > [data-keep]'); await sleep(50);
+    assert.equal(await p.text('[data-keep][aria-pressed=true]'), '✓ 已收');
+    assert.equal(await p.js('document.getElementById("result").scrollTop'), top, '收图后不跳回顶上');
+    await p.shot('65-pair-kept');
+    await p.reload(); await p.settle();
+    if (await p.text('#action') === '看这轮的默契') { await p.tap('#action'); await p.settle(); }
+    assert.equal(await p.js('document.querySelectorAll("[data-keep][aria-pressed=true]").length'), 1, '刷新后还在');
+    await p.tap('#action'); await p.settle();
+    // 第二轮乙先选，之后走快进。第二轮全中且押同一张，第三轮只有一张重合
+    assert.match(await p.text('#gate'), /请交给乙/);
+    await pairPicks(p, [[1, 2, 3, 4], 1], [[1, 2, 3, 4], 1]);
+    await p.tap('#second'); await p.settle();
+    assert.match(await p.text('#hint'), /4 张想到一处，这轮得 6 分/);
+    assert.match(await p.text('.sofar'), /前 2 轮合计 9 分/);
+    await p.tap('#action'); await p.settle();
+    await pairPicks(p, [[1, 2, 3, 4], 1], [[4, 5, 6, 7], 2]);
+    await p.tap('#second'); await p.settle();
+    await p.tap('#action'); await p.settle();
+    await pairPicks(p, [[1, 2, 3, 4], 1], [[6, 7, 8, 9], 1]);
+    await p.tap('#second'); await p.settle();
+    await check();
+    await p.tap('#action'); await p.settle();
+    assert.equal(await p.text('#word'), '图鉴');
+    assert.match(await p.text('#hint'), /四轮共 10 分，满分 24 分/);
+    assert.match(await p.text('.crest'), /有同有异7 张想到一处，八次押图中了 3 次/);
+    assert.equal(await p.js('document.querySelectorAll(".leaf figure").length'), 8);
+    await check(); await p.shot('66-pair-album');
+    await p.js('document.querySelector(".share").scrollIntoView()'); await p.shot('67-pair-album-end');
+    await p.reload(); await p.settle();
+    assert.match(await p.text('#hint'), /四轮共 10 分/);
+    await p.tap('#menuOpen'); await p.settle();
+    assert.match(await p.text('#menuRules'), /没有输赢/);
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.tap('#menuBack'); await p.settle();
+    await p.js('Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async t => { window.copied = t; } } })');
+    await p.js('document.getElementById("share").scrollIntoView({ block: "center" })');
+    await p.tap('#share'); await sleep(50);
+    assert.equal(await p.js('window.copied'), `${origin}${BASE}?seed=27&mode=pair`);
+    await p.tap('#second'); await p.settle();
+    await p.tap('#action'); await p.settle();
+    assert.equal(await deal(), first);
+    await p.close();
+    const q = await openPage(w, h, { start: null, query: '&mode=pair' });
+    assert.match(await q.text('#invite'), /选“两人默契”/);
+    assert.deepEqual(await q.js(AUDIT), []);
+    await q.tap('#third'); await q.settle(); await q.tap('#action'); await q.settle();
+    assert.equal(await q.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card).join()'), first);
+    await q.close();
+  });
+}
+
+test('不带种子的首页：三种玩法都写明，窄屏一屏放得下', async () => {
+  const p = await openPage(320, 568, { seed: '', start: null });
+  assert.match(await p.text('#about'), /两人默契没有对手/);
+  assert.deepEqual(await p.js(AUDIT), []);
+  assert.equal(await p.js('document.getElementById("home").scrollHeight <= document.getElementById("home").clientHeight + 1'), true);
+  await p.shot('68-home-plain');
+  await p.close();
+});
+
+test('两人默契：自动揭图从第一张之后开始；切后台收起押图；菜单与首页说明玩法', async () => {
+  const p = await openPage(390, 844, { start: '#third', auto: true });
+  await p.tap('#action'); await p.settle();
+  for (const n of [1, 2, 3, 4]) await p.tap(card(n));
+  await p.tap('#action'); await p.settle();
+  await p.tap('#confirmThumbs button:nth-child(1)');
+  await p.js(`Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange')); delete document.hidden`);
+  assert.equal(await p.isOpen('confirm'), false);
+  assert.equal(await p.js(LEAKS), 0);
+  assert.equal(await p.text('#confirmLock'), '');
+  await p.settle(); await p.tap('#action'); await p.settle();
+  assert.equal(await p.picked(), '1,2,3,4');
+  await p.tap('#action'); await p.settle();
+  assert.equal(await p.text('#confirmLock'), '先点一张图', '重新押');
+  await p.tap('#confirmThumbs button:nth-child(1)'); await p.tap('#confirmLock'); await p.settle();
+  await pairPicksOne(p, [3, 4, 5, 6]);
+  await sleep(1500);
+  assert.equal(await p.js('document.querySelectorAll(".hits").length'), 0, '等两个人都看着再开始');
+  await p.tap('#action');
+  for (let i = 0; i < 100 && await p.text('#action') !== '看这轮的默契'; i++) await sleep(100);
+  assert.equal(await p.js('document.querySelectorAll(".hits").length'), 6);
+  await p.settle();
+  await p.tap('#menuOpen'); await p.settle();
+  await p.tap('#menuHome'); await p.settle();
+  assert.match(await p.text('#resume'), /继续上一局（两人默契，第 1 轮）/);
+  assert.deepEqual(await p.js(AUDIT), []);
+  await p.close();
+});
+async function pairPicksOne(p, picks) {
+  await p.tap('#action'); await p.settle();
+  for (const n of picks) await p.tap(card(n));
+  await p.tap('#action'); await p.settle();
+  await p.tap('#confirmThumbs button:nth-child(1)'); await p.tap('#confirmLock'); await p.settle();
+}
+
+for (const [w, h] of [[1280, 720], [1000, 560], [1920, 1080]]) {
+  test(`宽屏 ${w}×${h}：图放大，两侧放状态和记录，不露暗选`, async () => {
+    const p = await openPage(w, h, { start: null });
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.shot('70-home');
+    await p.tap('#action'); await p.settle();
+    assert.deepEqual(await p.js(AUDIT), []);
+    assert.match(await p.text('#side'), /这局的规则.*秘密勾选/);
+    const box = s => p.js(`(r => [r.left, r.right, r.width])(document.querySelector('${s}').getBoundingClientRect())`);
+    const [grid, head, side] = [await box('#grid'), await box('header'), await box('#side')];
+    assert.ok(head[1] <= grid[0] && grid[1] <= side[0], '三栏不重叠');
+    assert.ok(grid[2] > h * .6, `图宽 ${grid[2]}`);
+    await p.shot('71-pick');
+    await pickAndLock(p, 1, 5);
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.tap('#sealedGo'); await p.settle();
+    assert.match(await p.text('#side'), /还没有揭开的图/);
+    await p.tap(card(1)); await p.tap('#action'); await p.settle();
+    await p.tap('#action'); await p.settle();
+    assert.equal(await p.js('document.querySelectorAll("#side li").length'), 2);
+    assert.deepEqual(await p.js(AUDIT), []);
+    assert.deepEqual(await p.js(FITS), []);
+    await p.shot('72-reveal');
+    await finishRound(p);
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.shot('73-result');
+    await p.close();
+  });
+}
 
 test('全程无控制台错误，也没有站外请求', () => {
   assert.deepEqual(problems, []);

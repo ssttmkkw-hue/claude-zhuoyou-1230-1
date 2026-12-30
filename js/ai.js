@@ -15,6 +15,10 @@
     hard: { name: '较难', note: '对手会兼顾别人的看法，彼此更合拍', others: .5, bar: 2.5, least: 3, most: 5 }
   };
 
+  /* 各人的心头好：见到就容易心软，哪怕和词不太像。每轮有 QUIRK 的机会多选一张，不会超过张数上限。 */
+  const SOFT = [null, { name: '船', things: ['船'] }, { name: '小动物', things: ['鸟', '猫', '鱼', '鲸鱼'] }, { name: '月亮', things: ['月亮'] }];
+  const QUIRK = .2;
+
   const related = word => root.XZWords.find(w => w.word === word).links;
   const hits = (word, card, g) => root.XZFeatures[card][g].filter(f => related(word)[g].includes(f));
   const favourite = seat => GROUPS.find(g => WEIGHTS[seat][g] === 6);
@@ -47,12 +51,25 @@
       .sort((a, b) => b.value - a.value || (a.card < b.card ? -1 : 1));
   }
 
-  function choosePicks({ word, cards, seat, seed, level = 'normal' }) {
+  function choosePicks({ word, cards, seat, seed, level = 'normal', quirk = true }) {
     const { bar, least, most } = LEVELS[level];
     const rated = rate(word, cards, seat, seed, level);
     const good = rated.filter(r => r.value >= bar).slice(0, most);
-    return (good.length >= least ? good : rated.slice(0, least)).map(r => r.card);
+    if (good.length < least) return rated.slice(0, least).map(r => r.card);
+    const picks = good.map(r => r.card);
+    if (quirk && picks.length < most && chance(seed, word, seat, 'quirk') < QUIRK) {
+      const extra = rated.find(r => tempts(word, r.card, seat, level));
+      if (extra) picks.push(extra.card);
+    }
+    return picks;
   }
+
+  /* 有心头好，而按分数绝不会选：扰动再大也到不了门槛 */
+  const tempts = (word, card, seat, level = 'normal') =>
+    wish(word, card, seat, level) < LEVELS[level].bar - NOISE && root.XZFeatures[card].thing.some(t => SOFT[seat].things.includes(t));
+  /* 已选的这张是不是出于偏爱。凑足最少张数时也会选低分图，那时张数正好等于 least，不算偏爱。 */
+  const quirky = (word, card, seat, picks, level = 'normal') =>
+    picks.includes(card) && picks.length > LEVELS[level].least && tempts(word, card, seat, level);
 
   /* 三种偏好的平均分，也就是“大家大概会想到”的程度 */
   const common = (word, card) => (score(word, card, 1) + score(word, card, 2) + score(word, card, 3)) / 3;
@@ -81,5 +98,5 @@
     return { group: LABEL[g], found, seen: root.XZFeatures[card][g].slice() };
   }
 
-  root.XZAI = { WEIGHTS, LEVELS, BAR, NOISE, chance, score, wish, nearMiss, common, choosePicks, choosePoint, whyPicked, outlook, favours: seat => LABEL[favourite(seat)] };
+  root.XZAI = { SOFT, quirky, WEIGHTS, LEVELS, BAR, NOISE, chance, score, wish, nearMiss, common, choosePicks, choosePoint, whyPicked, outlook, favours: seat => LABEL[favourite(seat)] };
 })(globalThis);

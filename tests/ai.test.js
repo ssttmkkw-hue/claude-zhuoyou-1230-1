@@ -44,13 +44,35 @@ test('空组记零，不出现除零', () => {
 test('选图：扰动不越过 ±0.3，够 3 分才选，最多六张', () => {
   let flips = 0;
   for (const w of XZWords) for (const seat of [1, 2, 3]) for (let seed = 0; seed < 100; seed++) {
-    const picks = XZAI.choosePicks({ word: w.word, cards: IDS, seat, seed });
+    const picks = XZAI.choosePicks({ word: w.word, cards: IDS, seat, seed, quirk: false });
     assert.ok(picks.length >= 1 && picks.length <= MAX_PICKS && new Set(picks).size === picks.length);
     for (const c of picks) assert.ok(XZAI.score(w.word, c, seat) >= 2.7 - 1e-9);
     if (picks.length < MAX_PICKS) for (const c of IDS) if (XZAI.score(w.word, c, seat) > 3.3 + 1e-9) assert.ok(picks.includes(c));
     if (picks.some(c => XZAI.score(w.word, c, seat) < 3 + 1e-9)) flips++;
   }
   assert.ok(flips > 0, '扰动确实会改变临界图');
+});
+
+test('心头好：偶尔多选一张够不上门槛的偏爱之物，其余勾选不变，三档都能认出来', () => {
+  for (const level of Object.keys(XZAI.LEVELS)) {
+    const { bar, most } = XZAI.LEVELS[level];
+    let rounds = 0, extra = 0;
+    for (const { word, cards } of XZRoutes.flat()) for (const seat of [1, 2, 3]) for (let seed = 0; seed < 40; seed++) {
+      const ask = quirk => XZAI.choosePicks({ word, cards, seat, seed, level, quirk });
+      const base = ask(false), picks = ask(true);
+      rounds++;
+      assert.deepEqual(picks.slice(0, base.length), base);
+      assert.ok(picks.length <= base.length + 1 && picks.length <= most);
+      assert.deepEqual(base.filter(c => XZAI.quirky(word, c, seat, base, level)), [], '正常选的不会被说成偏爱');
+      if (picks.length === base.length) continue;
+      extra++;
+      const card = picks.at(-1);
+      assert.ok(XZAI.quirky(word, card, seat, picks, level));
+      assert.ok(XZAI.wish(word, card, seat, level) < bar - .3);
+      assert.ok(XZFeatures[card].thing.some(t => XZAI.SOFT[seat].things.includes(t)));
+    }
+    assert.ok(extra / rounds > .04 && extra / rounds < .2, `${level} ${extra}/${rounds}`);
+  }
 });
 
 test('选图与九张图的摆放、席位外的信息无关', () => {
@@ -144,7 +166,7 @@ test('可解释的误判：对手指了没人附和的图，依据都来自这�
     for (const e of r.ledger.filter(x => x.fell)) {
       found++;
       const all = Object.values(XZFeatures[e.card]).flat();
-      assert.ok(XZAI.whyPicked(t.word, e.card, e.seat).length, '误判的一方有依据');
+      assert.ok(XZAI.whyPicked(t.word, e.card, e.seat).length || XZAI.quirky(t.word, e.card, e.seat, r.picks[e.seat]), '误判的一方有依据，或是出于偏爱');
       for (const s of [1, 2, 3]) {
         const o = XZAI.outlook(t.word, e.card, s);
         for (const f of [...o.found, ...o.seen, ...XZAI.whyPicked(t.word, e.card, s)]) assert.ok(all.includes(f));

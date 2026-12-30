@@ -127,7 +127,7 @@
   /* ---- 存档 ----
      只存种子、真人勾选和指图顺序，读档时从头按规则重放，任何一步不合规就整份作废。
      题库、标注或路线改过之后 STAMP 会变，旧档不再使用。 */
-  const VERSION = 1;
+  const VERSION = 2; // 对手选图的算法改动时也要加一，否则旧档重放会对不上
   const STAMP = AI.chance(JSON.stringify([VERSION, root.XZWords, root.XZFeatures, root.XZRoutes]));
 
   function pack(game) {
