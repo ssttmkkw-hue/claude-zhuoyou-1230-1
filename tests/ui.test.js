@@ -1,7 +1,14 @@
 /* 用本机 Chrome 的调试协议发真实触摸，不需要安装依赖。
-   运行：node --test tests/*.test.js   可用 CHROME 指定浏览器，SHOTS 指定截图目录。 */
+   运行：node tools/test.js（分四份并行）或 node --test tests/*.test.js（依次跑，十分钟以上）。
+   可用 CHROME 指定浏览器，SHOTS 指定截图目录，UI_PART=2/4 只跑四份里的第二份。 */
 'use strict';
-const test = require('node:test');
+const nodeTest = require('node:test');
+/* 各测试用独立的浏览器环境，互不依赖，可以按次序轮流分到几份里 */
+const [part, parts] = (process.env.UI_PART || '1/1').split('/').map(Number);
+let dealt = 0;
+const test = (name, fn) => { if (dealt++ % parts === part - 1) nodeTest(name, fn); };
+test.before = nodeTest.before;
+test.after = nodeTest.after;
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs');
@@ -93,6 +100,7 @@ async function openPage(width, height, { seed = 27, start = '#action', before = 
   };
   const centre = sel => js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`);
   if (start) { await tapAt(...await centre(start)); await sleep(400); }
+  if (start === '#third' && await js('document.getElementById("ways").open')) { await tapAt(...await centre('#waysHere')); await sleep(400); }
   return {
     s, js, tapAt, centre, context: browserContextId,
     reload: async () => { await s('Page.reload'); await sleep(200); await ready(); },
@@ -125,6 +133,8 @@ const AUDIT = `(()=>{
     if (!r.width || b.closest('details, .share, .log')) continue;
     const name = b.getAttribute('aria-label') || b.textContent;
     if (r.width < 44 || r.height < 44) bad.push(name + ' 太小 ' + r.width + 'x' + r.height);
+    /* 结果页往下滚过之后，滚出去的按钮不算出屏，只查宽度 */
+    if (b.closest('.result')?.scrollTop > 0) { if (r.left < 0 || r.right > innerWidth) bad.push(name + ' 横向出屏'); continue; }
     if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(name + ' 超出视口');
     if (!b.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2))) bad.push(name + ' 被遮挡');
   }
@@ -1178,7 +1188,137 @@ for (const [w, h] of [[1280, 720], [1000, 560], [1920, 1080]]) {
   });
 }
 
-test('全程无控制台错误，也没有站外请求', () => {
+/* 异地默契：甲寄出邀请，乙接着选并揭晓，甲打开回信看结果。三个页面各用独立的浏览器环境。 */
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：异地默契从邀请、对照到回信，两边结果相同`, async () => {
+    const lockFour = async (p, picks, bet) => {
+      for (const n of picks) await p.tap(card(n));
+      await p.tap('#action'); await p.settle();
+      await p.tap(`#confirmThumbs button:nth-child(${bet})`);
+      await p.tap('#confirmLock'); await p.settle();
+    };
+    const grab = p => p.js('document.getElementById("shareUrl").value.split("?far=")[1]');
+    const go = async code => openPage(w, h, { seed: '', query: `&far=${code}`, start: null });
+    const clip = 'Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { window.copied = t; } } })';
+
+    const a = await openPage(w, h, { seed: '', start: null, before: clip });
+    await a.tap('#third'); await a.settle();
+    assert.deepEqual(await a.js(AUDIT), []);
+    await a.shot('80-ways');
+    await a.tap('#waysFar'); await a.settle();
+    assert.match(await a.text('#hint'), /选 4 张朋友也会想到的图/);
+    assert.deepEqual(await a.js(AUDIT), []);
+    await lockFour(a, [1, 2, 3, 4], 1);
+    assert.match(await a.text('#count'), /第 2 \/ 4 轮/);
+    assert.equal(await a.picked(), '');
+    await a.tap(card(1)); await a.tap(card(2));
+    await a.reload();
+    assert.equal(await a.picked(), '1,2', '刷新后接着选');
+    await a.tap(card(3)); await a.tap(card(4));
+    await lockFour(a, [], 2);
+    for (let i = 3; i <= 4; i++) await lockFour(a, [1, 2, 3, 4], 1);
+    assert.equal(await a.text('#word'), '寄出');
+    assert.deepEqual(await a.js(AUDIT), []);
+    await a.shot('81-sent');
+    await a.tap('#action'); await sleep(50);
+    assert.match(await a.text('#hint'), /已复制/);
+    const invite = await grab(a);
+    assert.ok((await a.js('window.copied')).endsWith(`?far=${invite}`));
+    await a.reload();
+    assert.equal(await grab(a), invite, '刷新后还在寄出页');
+    await a.tap('#second'); await a.settle();
+    assert.equal(await a.text('#resume'), '再看寄出的邀请');
+    const own = await openPage(w, h, { seed: '', query: `&far=${invite}`, start: null, context: a.context });
+    assert.match(await own.text('#invite'), /你自己寄出的邀请/);
+
+    const b = await go(invite);
+    assert.match(await b.text('#invite'), /朋友选好了四轮/);
+    assert.equal(await b.js('document.getElementById("pitch").hidden'), true, '邀请页不讲坠落');
+    assert.deepEqual(await b.js(AUDIT), []);
+    assert.equal(await b.js('document.getElementById("home").scrollHeight <= document.getElementById("home").clientHeight + 1'), true);
+    await b.shot('82-invite');
+    await b.tap('#action'); await b.settle();
+    for (let i = 1; i <= 4; i++) {
+      await lockFour(b, [1, 2, 5, 6], 1);
+      assert.equal(await b.picked(), '1,2,5,6', '揭晓前只标自己的');
+      assert.equal(await b.js('document.querySelectorAll(".hits").length'), 0);
+      if (i === 1) {
+        assert.deepEqual(await b.js(AUDIT), []);
+        await b.shot('83-far-reveal');
+        await b.tap('#action'); await b.settle();
+        await b.reload();
+        assert.equal(await b.js('document.querySelectorAll(".hits").length'), 1);
+        await b.tap('#menuOpen'); await b.settle();
+        assert.equal(await b.js('document.getElementById("menuAgain").hidden'), true, '看过结果不能重选');
+        assert.deepEqual(await b.js(AUDIT), []);
+        await b.tap('#menuBack'); await b.settle();
+      }
+      await b.tap('#second'); await b.settle();
+      if (i === 1) { assert.deepEqual(await b.js(AUDIT), []); assert.deepEqual(await b.js(FITS), []); await b.shot('84-far-scored'); }
+      await b.tap('#action'); await b.settle();
+    }
+    /* 每轮两张重合；第 1、3、4 轮都押第 1 张得 4 分，第 2 轮甲押第 2 张，两人都押中也得 4 分 */
+    assert.match(await b.text('#hint'), /四轮共 16 分/);
+    assert.match(await b.text('.filed'), /图鉴新收 8 张，现有 8 \/ 72/);
+    assert.deepEqual(await b.js(AUDIT), []);
+    await b.shot('85-far-final');
+    const reply = await grab(b);
+    await b.tap('.filed'); await b.settle();
+    assert.equal(await b.js('document.querySelectorAll("#albumGrid button").length'), 8);
+    assert.match(await b.text('#albumRows'), /异地默契1 局。最高 16 分/);
+    assert.equal(await b.js('[...document.querySelectorAll("#albumGrid button")].every(x => x.offsetWidth >= 44 && x.offsetHeight >= 44) && document.getElementById("albumBody").scrollWidth <= document.getElementById("albumBody").clientWidth'), true);
+    await b.tap('#albumGrid button:first-child');
+    assert.match(await b.text('#albumNote'), /对上过：/);
+    await b.shot('86-album');
+
+    const c = await openPage(w, h, { seed: '', query: `&far=${reply}`, start: null, context: a.context });
+    assert.match(await c.text('#invite'), /朋友选完了/);
+    await c.tap('#action'); await c.settle();
+    for (let i = 1; i <= 4; i++) {
+      assert.equal(await c.picked(), '1,2,3,4', '甲看到的打勾是自己选的');
+      await c.tap('#second'); await c.settle();
+      if (i === 2) assert.equal(await c.text('#action'), '看第 3 轮');
+      await c.tap('#action'); await c.settle();
+    }
+    assert.match(await c.text('#hint'), /四轮共 16 分/);
+    assert.equal(await c.text('#second'), '回首页');
+    assert.equal(await c.js('JSON.parse(localStorage.getItem("xinzhao-book")).games.length'), 1);
+    /* 甲重看回信：不重复记 */
+    await c.tap('#second'); await c.settle();
+    const again = await openPage(w, h, { seed: '', query: `&far=${reply}&x`, start: null, context: a.context });
+    assert.equal(await again.text('#word'), '图鉴', '同一链接回到看完的结果');
+    await b.close(); await a.close();
+  });
+}
+
+test('异地链接残缺时说明并照常可玩；先玩别的；战绩可清空、坏了不影响', async () => {
+  const p = await openPage(390, 844, { seed: '', query: '&far=2-5.abc.zzzz', start: null, before: 'try { if (!localStorage.getItem("xinzhao-book")) localStorage.setItem("xinzhao-book", "{坏") } catch {}' });
+  assert.match(await p.text('#invite'), /打不开/);
+  await p.tap('#albumOpen'); await p.settle();
+  assert.equal(await p.js('document.getElementById("albumClear").hidden'), true);
+  await p.shot('87-album-empty');
+  await p.tap('#albumClose'); await p.settle();
+  await p.tap('#action'); await p.settle();
+  assert.match(await p.text('#action'), /先选一张图/);
+  const code = await p.js(`(()=>{let g=XZPair.create({id:'a',seed:'2-5',far:{me:0}});while(XZPair.stage(g)!=='sent'){const c=XZPair.current(g).topic.cards.slice(0,4);for(const card of c)g=XZPair.act(g,{type:'toggle',card}).game;g=XZPair.act(g,{type:'lock',bet:c[0]}).game}return XZPair.letter(g)})()`);
+  const q = await openPage(390, 844, { seed: '', query: `&far=${code}`, start: null, context: p.context });
+  assert.match(await q.text('#invite'), /上一局会被替换/);
+  await q.tap('#second'); await q.settle();
+  assert.equal(await q.text('#action'), '一个人玩');
+  assert.deepEqual(await q.js(AUDIT), []);
+  await q.js('localStorage.setItem("xinzhao-book", JSON.stringify({ games: [{ key: "a", kind: "solo", level: "hard", score: 20, won: 1 }], album: { p03: ["归途"] } }))');
+  await q.tap('#albumOpen'); await q.settle();
+  assert.match(await q.text('#albumRows'), /较难1 局。得第一 1 次，最高 20 星/);
+  await q.js('document.getElementById("albumClear").scrollIntoView()');
+  await q.tap('#albumClear'); await q.settle();
+  assert.equal(await q.isOpen('album'), true);
+  await q.tap('#albumClear'); await q.settle();
+  assert.match(await q.text('#albumOpen'), /0 \/ 72/);
+  await p.close();
+});
+
+/* 每一份都要查自己跑过的页面 */
+nodeTest('全程无控制台错误，也没有站外请求', () => {
   assert.deepEqual(problems, []);
   assert.ok(requests.length);
   assert.deepEqual(requests.filter(u => !u.startsWith(origin + BASE) && !u.startsWith('data:') && u !== 'about:blank'), []);

@@ -147,7 +147,7 @@ footer button { min-height: 52px; border-radius: 10px; font-size: 18px; }
 
 dialog { border: 0; padding: 0; color: var(--text); background: var(--ground); }
 dialog::backdrop { background: rgba(6, 16, 14, .78); }
-#preview { width: 100%; max-width: 480px; height: 100vh; height: 100dvh; max-height: none; margin: 0 auto; }
+#preview, #album { width: 100%; max-width: 480px; height: 100vh; height: 100dvh; max-height: none; margin: 0 auto; }
 .sheet {
   height: 100%; display: flex; flex-direction: column; gap: 10px;
   padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
@@ -161,11 +161,11 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .caption { text-align: center; font-size: 15px; min-height: 42px; text-wrap: balance; }
 #previewPrev, #previewNext { width: 60px; font-size: 22px; }
 
-#confirm, #sealed, #menu {
+#confirm, #sealed, #menu, #ways {
   width: min(100% - 24px, 456px); max-width: none; margin: auto auto max(12px, env(safe-area-inset-bottom));
   padding: 18px 16px 16px; border-radius: 14px; background: #1d4139;
 }
-#confirm h2, #sealed h2, #menu h2 { font-size: 20px; }
+#confirm h2, #sealed h2, #menu h2, #ways h2 { font-size: 20px; }
 #confirm p { color: var(--soft); font-size: 15px; }
 .thumbs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 14px 0 18px; }
 .thumbs svg { border-radius: 4px; }
@@ -247,6 +247,23 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .leaf figure { margin: 0; text-align: center; font-size: 12px; } .leaf svg { height: auto; aspect-ratio: 4 / 5; border-radius: 4px; }
 .leaf figcaption { margin-top: 3px; white-space: nowrap; } .leaf .kept svg { outline: 2px dashed var(--soft); outline-offset: -2px; }
 
+/* 异地默契与图鉴 */
+.choices { display: grid; gap: 10px; margin: 14px 0; }
+.choices button { padding: 12px 14px; border-radius: 10px; text-align: left; background: var(--raised); }
+.choices b { display: block; font-size: 18px; } .choices span { font-size: 14px; color: var(--soft); }
+#waysBack { flex: 1; }
+.links { display: flex; flex-wrap: wrap; justify-content: center; }
+.filed { display: block; margin: 6px auto 0; }
+.bar h2 { font-size: 20px; color: var(--text); } .bar h2 b { font-family: inherit; font-size: 17px; color: var(--mark); font-variant-numeric: tabular-nums; }
+.albumbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.albumgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 4px; }
+.albumgrid > * { min-width: 0; aspect-ratio: 4 / 5; border-radius: 5px; overflow: hidden; }
+.albumgrid span { display: grid; place-items: center; font-size: 13px; color: var(--line); box-shadow: inset 0 0 0 1px var(--raised); }
+.albumgrid [aria-pressed="true"] { box-shadow: 0 0 0 3px var(--mark); }
+.albumbody h2 { margin: 18px 0 4px; font-size: 16px; }
+.albumrows { list-style: none; padding: 0; } .albumrows li { padding: 9px 0; border-bottom: 1px solid var(--raised); font-size: 15px; }
+.albumrows b, .albumrows span { display: block; } .albumrows b + span { font-size: 14px; color: var(--soft); }
+
 /* 宽屏：左栏状态与按钮，中间放大的图，右栏规则或揭图记录 */
 #side { display: none; }
 @media (min-width: 1000px) and (min-height: 560px) {
@@ -267,5 +284,5 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
   .grid { gap: 10px; } .result { max-width: 640px; }
   #side h2 { font-size: 16px; line-height: 44px; } #side .rules { margin: 0; font-size: 15px; gap: 10px; }
   .hits .badge { width: 26px; height: 26px; font-size: 15px; }
-  #confirm, #sealed, #menu { margin: auto; } #preview { max-width: 640px; }
+  #confirm, #sealed, #menu, #ways { margin: auto; } #preview, #album { max-width: 640px; }
 }

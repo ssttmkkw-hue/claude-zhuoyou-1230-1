@@ -12,12 +12,69 @@
   const current = game => game.rounds.at(-1);
   const humans = () => SEATS;
   const isHuman = (game, seat) => SEATS.includes(seat);
-  const openRound = game => ({
-    ...game, rounds: [...game.rounds, { topic: game.topics[game.rounds.length], sealed: {}, desk: { picks: [] }, shown: 0, keep: null }]
-  });
-  function create({ id, seed }) {
-    const topics = root.XZDeal.plan(seed).map(({ word, cards }) => ({ word, cards }));
-    return openRound({ id: String(id), seed: String(seed), mode: 'pair', level: 'normal', seq: 0, over: false, rounds: [], topics });
+  const topicsOf = seed => root.XZDeal.plan(seed).map(({ word, cards }) => ({ word, cards }));
+  const stampOf = seed => root.XZDeal.stampOf(seed, 'pair1');
+
+  /* ---- 异地默契的链接 ----
+     甲一口气选完四轮，选图写进链接；乙打开后逐轮选、逐轮揭晓，再把两人的选图写进回信。
+     格式为 种子.甲[.乙].校验。每轮从九张里选四张、押一张，共 126×4 种，四轮合成一个数，
+     再错开一段，免得一眼看出选了什么。这只防误看，不是加密。 */
+  const FOURS = [];
+  for (let a = 0; a < 9; a++) for (let b = a + 1; b < 9; b++) for (let c = b + 1; c < 9; c++) for (let d = c + 1; d < 9; d++) FOURS.push([a, b, c, d]);
+  const WAYS = FOURS.length * PICKS, SPAN = WAYS ** ROUNDS;
+  const sendable = seed => /^[\w-]{1,20}$/.test(seed);
+  const shift = (seed, seat) => Math.floor(root.XZAI.chance(seed, 'far', seat) * SPAN);
+  const checkOf = (seed, parts) => Math.floor(root.XZAI.chance(stampOf(seed), seed, ...parts) * 36 ** 4).toString(36).padStart(4, '0');
+
+  function encode(seed, topics, hands) {
+    const parts = hands.map((rounds, seat) => {
+      const n = rounds.reduce((sum, { picks, bet }, i) => {
+        const at = picks.map(c => topics[i].cards.indexOf(c)).sort((a, b) => a - b);
+        return sum * WAYS + FOURS.findIndex(f => f.join() === at.join()) * PICKS + at.indexOf(topics[i].cards.indexOf(bet));
+      }, 0);
+      return ((n + shift(seed, seat)) % SPAN).toString(36);
+    });
+    return [seed, ...parts, checkOf(seed, parts)].join('.');
+  }
+  /* 返回 { seed, hands: [甲的四轮, 乙的四轮?] }；链接残缺、改过或图库已变则为 null */
+  function decode(code) {
+    const [seed, ...parts] = String(code).split('.'), check = parts.pop();
+    if (!sendable(seed) || !(parts.length === 1 || parts.length === 2) || parts.some(p => !/^[0-9a-z]{1,7}$/.test(p) || parseInt(p, 36) >= SPAN)) return null;
+    if (check !== checkOf(seed, parts)) return null;
+    const topics = topicsOf(seed);
+    return { seed, hands: parts.map((p, seat) => {
+      let n = (parseInt(p, 36) - shift(seed, seat) + SPAN) % SPAN;
+      const ways = [];
+      for (let i = 0; i < ROUNDS; i++) { ways.unshift(n % WAYS); n = Math.floor(n / WAYS); }
+      return ways.map((w, i) => {
+        const picks = FOURS[Math.floor(w / PICKS)].map(k => topics[i].cards[k]);
+        return { picks, bet: picks[w % PICKS] };
+      });
+    }) };
+  }
+
+  const openRound = game => {
+    const i = game.rounds.length, sealed = {};
+    game.far?.hands.forEach((hand, s) => { sealed[s] = hand[i]; });
+    return { ...game, rounds: [...game.rounds, { topic: game.topics[i], sealed, desk: { picks: [] }, shown: 0, keep: null }] };
+  };
+  /* far：异地默契。me 是屏幕前的人坐哪一席；code 是打开的链接，没有就是由甲新出一局。 */
+  function create({ id, seed, far = null }) {
+    if (far) {
+      const letter = far.code ? decode(far.code) : { seed, hands: [] };
+      if (!letter || !sendable(String(letter.seed)) || !SEATS.includes(far.me)) throw new Error('链接无效');
+      seed = letter.seed;
+      far = { me: far.me, code: far.code || '', hands: letter.hands };
+    }
+    return openRound({ id: String(id), seed: String(seed), mode: 'pair', level: 'normal', far, seq: 0, over: false, rounds: [], topics: topicsOf(seed) });
+  }
+  /* 出题的甲：四轮连着选，中间不揭晓 */
+  const hosting = game => !!game.far && !game.far.hands.length;
+  /* 要发出去的链接：甲选完四轮，或乙走完整局之后才有 */
+  function letter(game) {
+    if (!game.far || !['sent', 'final'].includes(stage(game))) return null;
+    const seats = hosting(game) ? [0] : SEATS;
+    return encode(game.seed, game.topics, seats.map(s => game.rounds.map(t => t.sealed[s])));
   }
 
   const bothIn = table => SEATS.every(s => table.sealed[s]);
@@ -38,11 +95,13 @@
   function stage(game) {
     if (game.over) return 'final';
     const table = current(game);
+    if (hosting(game)) return table.sealed[0] ? 'sent' : 'pick';
     return !bothIn(table) ? 'pick' : table.shown < pages(table).length ? 'reveal' : 'scored';
   }
-  /* 选图时轮到谁；单数轮甲先选，双数轮乙先选。揭图时两人一起看，没有行动者。 */
+  /* 异地时只有屏幕前的人。同处一地，单数轮甲先选，双数轮乙先选。揭图时两人一起看，没有行动者。 */
   function actor(game) {
     if (stage(game) !== 'pick') return null;
+    if (game.far) return game.far.me;
     const order = game.rounds.length % 2 ? SEATS : [1, 0];
     return order.find(s => !current(game).sealed[s]);
   }
@@ -64,7 +123,8 @@
         const { picks } = table.desk;
         if (picks.length !== PICKS) return refuse(game, 'count');
         if (!picks.includes(action.bet)) return refuse(game, 'bet');
-        return patch(game, { sealed: { ...table.sealed, [actor(game)]: { picks, bet: action.bet } }, desk: { picks: [] } });
+        const r = patch(game, { sealed: { ...table.sealed, [actor(game)]: { picks, bet: action.bet } }, desk: { picks: [] } });
+        return hosting(game) && game.rounds.length < ROUNDS ? { ok: true, game: openRound(r.game) } : r;
       }
       case 'flip':
         return at === 'reveal' ? patch(game, { shown: table.shown + 1 }) : wrong;
@@ -88,10 +148,9 @@
   }
 
   /* 存档只记种子和两人的动作，读档时按规则重放 */
-  const stampOf = seed => root.XZDeal.stampOf(seed, 'pair1');
   function pack(game) {
     return JSON.stringify({
-      stamp: stampOf(game.seed), id: game.id, seed: game.seed, mode: 'pair', seq: game.seq, over: game.over, draft: current(game).desk.picks,
+      stamp: stampOf(game.seed), id: game.id, seed: game.seed, mode: 'pair', ...(game.far && { far: { me: game.far.me, code: game.far.code } }), seq: game.seq, over: game.over, draft: current(game).desk.picks,
       log: game.rounds.map(({ sealed, shown, keep }) => ({ sealed, shown, keep }))
     });
   }
@@ -106,6 +165,12 @@
         game = r.game;
       };
       d.log.forEach(({ sealed, shown, keep }, i) => {
+        if (hosting(game)) {
+          if (game.rounds.length !== i + 1) throw new Error('轮次不符');
+          if (!sealed[0]) return;
+          for (const card of sealed[0].picks) go({ type: 'toggle', card });
+          return go({ type: 'lock', bet: sealed[0].bet });
+        }
         if (i) go({ type: 'next' });
         for (let s = actor(game); s !== null && sealed[s]; s = actor(game)) {
           for (const card of sealed[s].picks) go({ type: 'toggle', card });
@@ -117,10 +182,10 @@
       });
       for (const card of d.draft) go({ type: 'toggle', card });
       if (d.over) go({ type: 'next' });
-      if (game.over !== d.over) return null;
+      if (game.over !== d.over || game.rounds.length !== d.log.length) return null;
       return { ...game, seq: d.seq };
     } catch { return null; }
   }
 
-  root.XZPair = { ROUNDS, PICKS, MOST, LUCK, create, act, stage, actor, humans, isHuman, current, canSkip, pages, open, points, total, title, pack, unpack };
+  root.XZPair = { ROUNDS, PICKS, MOST, LUCK, create, act, stage, actor, humans, isHuman, current, canSkip, pages, open, points, total, title, hosting, letter, decode, pack, unpack };
 })(globalThis);
