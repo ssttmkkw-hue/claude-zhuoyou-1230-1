@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 for (const f of ['rules', 'scenes']) require(`../js/${f}.js`);
 const { judge, opposites } = require('../tools/vet.js');
-const { XZRules, XZScenes, XZFeatures, XZWords, XZGrids, XZAI, XZDeal } = globalThis;
+const { XZRules, XZScenes, XZFeatures, XZWords, XZRoutes, XZAI, XZDeal } = globalThis;
 const { MAX_PICKS, sealRound, pointCard, seatView } = XZRules;
 const IDS = Object.keys(XZScenes);
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
@@ -54,42 +54,48 @@ test('选图：扰动不越过 ±0.3，够 3 分才选，最多六张', () => {
 });
 
 test('选图与九张图的摆放、席位外的信息无关', () => {
-  const cards = XZGrids[0];
+  const cards = XZRoutes[0][0].cards;
   for (const w of XZWords) for (const seat of [1, 2, 3]) {
     const ask = list => XZAI.choosePicks({ word: w.word, cards: list, seat, seed: 5 });
     assert.deepEqual(ask(cards), ask(cards.slice().reverse()));
   }
 });
 
-test('收录的题组：每半九张、互不重图，对每个词都通过预审', () => {
-  assert.equal(XZGrids.length % 2, 0);
-  for (let i = 0; i < XZGrids.length; i += 2) {
-    assert.deepEqual([...XZGrids[i], ...XZGrids[i + 1]].sort(), IDS);
-    assert.equal(XZGrids[i].length, 9);
-  }
-  for (const g of XZGrids) {
-    assert.ok(opposites(g).length);
-    for (const w of XZWords) assert.deepEqual(judge(w.word, g), [], `${w.word} ${g}`);
+test('达到设计稿内容数量：三十六图、十二词，每词都有预审九宫格', () => {
+  assert.equal(IDS.length, 36);
+  assert.equal(new Set(XZWords.map(w => w.word)).size, 12);
+  for (const w of XZWords) assert.equal(XZRoutes.flat().filter(t => t.word === w.word).length, 4, w.word);
+});
+
+test('收录的路线：四题四词，正好用完三十六张图，每题都通过单人与双人预审', () => {
+  for (const route of XZRoutes) {
+    assert.equal(new Set(route.map(t => t.word)).size, 4);
+    assert.deepEqual(route.flatMap(t => t.cards).sort(), IDS);
+    for (const t of route) {
+      assert.equal(t.cards.length, 9);
+      assert.ok(opposites(t.cards).length);
+      assert.deepEqual(judge(t.word, t.cards), [], `${t.word} ${t.cards}`);
+    }
   }
 });
 
-test('一千个种子各发四题：题组合格、相邻不重图、四词不重复；重跑完全一致', () => {
-  const run = () => Array.from({ length: 1000 }, (_, seed) => {
-    const out = [];
-    for (let i = 0; i < 4; i++) out.push(XZDeal.deal(seed, i, i ? out[i - 1].cards : []));
-    return out;
-  });
-  const all = run();
-  for (const game of all) {
-    assert.equal(new Set(game.map(t => t.word)).size, 4);
-    game.forEach((t, i) => {
-      assert.ok(XZDeal.suits(t.rivals));
-      assert.equal(new Set(t.cards).size, 9);
-      if (i) assert.ok(!t.cards.some(c => game[i - 1].cards.includes(c)));
-    });
+test('单人双人各一千个种子：四题合格、全程不重图；重跑完全一致', () => {
+  for (const seats of [[1, 2, 3], [1, 3]]) {
+    const run = () => Array.from({ length: 1000 }, (_, seed) => XZDeal.plan(seed, seats));
+    const all = run();
+    for (const game of all) {
+      assert.equal(game.length, 4);
+      assert.equal(new Set(game.map(t => t.word)).size, 4);
+      assert.equal(new Set(game.flatMap(t => t.cards)).size, 36);
+      for (const t of game) {
+        assert.deepEqual(Object.keys(t.rivals).map(Number), seats);
+        assert.ok(XZDeal.suits(Object.values(t.rivals)));
+      }
+    }
+    assert.deepEqual(run(), all);
+    assert.ok(new Set(all.map(g => g[0].cards.join())).size > 900, '不同种子不该总是同一局');
+    assert.equal(new Set(all.map(g => g[0].word)).size, 12, '每个词都有机会打头');
   }
-  assert.deepEqual(run(), all);
-  assert.ok(new Set(all.map(g => g[0].cards.join())).size > 900, '不同种子不该总是同一局');
 });
 
 test('不合格的题组会被跳过，全都不合格则报错', () => {
@@ -97,23 +103,23 @@ test('不合格的题组会被跳过，全都不合格则报错', () => {
   assert.equal(XZDeal.suits([['a', 'b'], ['b', 'a'], ['a', 'b']]), false);
   assert.equal(XZDeal.suits([['a'], ['b'], ['c']]), false);
   assert.equal(XZDeal.suits([['a'], ['a'], ['c']]), true);
-  // 只有一张图时三席必然全同
-  const bad = [IDS[9]];
-  for (let s = 0; s < 20; s++) assert.deepEqual(XZDeal.deal(s, 0, [], [bad, XZGrids[0]]).cards.slice().sort(), XZGrids[0]);
-  assert.throws(() => XZDeal.deal(1, 0, [], [bad]));
+  // 只有一张图时三席必然全同，整条路线都要换掉
+  const good = XZRoutes[0], bad = [...good.slice(1), { word: '归途', cards: [IDS[9]] }];
+  for (let s = 0; s < 20; s++) assert.equal(new Set(XZDeal.plan(s, [1, 2, 3], [bad, good]).flatMap(t => t.cards)).size, 36);
+  assert.throws(() => XZDeal.plan(1, [1, 2, 3], [bad]));
 });
 
 test('指图：取自己未揭图里平均分最高的，不看黑暗席、张数和别人的勾', () => {
   let checked = 0;
   for (let seed = 0; seed < 200; seed++) {
-    const t = XZDeal.deal(seed, 0);
+    const t = XZDeal.plan(seed)[0];
     const mine = t.cards.slice(0, 3), other = t.cards.slice(4, 9);
-    let a = sealRound({ word: t.word, cards: t.cards, picks: [mine, ...t.rivals], first: 1 });
+    let a = sealRound({ word: t.word, cards: t.cards, picks: [mine, ...Object.values(t.rivals)], first: 1 });
     // 换掉玩家的暗选，再换掉另外两名对手的暗选
-    let b = sealRound({ word: t.word, cards: t.cards, picks: [other, t.rivals[0], mine, other], first: 1 });
+    let b = sealRound({ word: t.word, cards: t.cards, picks: [other, t.rivals[1], mine, other], first: 1 });
     const pa = XZAI.choosePoint(seatView(a, 1));
     assert.equal(pa, XZAI.choosePoint(seatView(b, 1)));
-    const best = Math.max(...t.rivals[0].map(c => XZAI.common(t.word, c)));
+    const best = Math.max(...t.rivals[1].map(c => XZAI.common(t.word, c)));
     near(XZAI.common(t.word, pa), best);
     // 走到底：每一步都只换别人没揭开的暗选，副本相同则动作相同
     while (a.phase !== 'done') {
@@ -132,8 +138,8 @@ test('指图：取自己未揭图里平均分最高的，不看黑暗席、张�
 test('可解释的误判：对手指了没人附和的图，依据都来自这张图的标注', () => {
   let found = 0;
   for (let seed = 0; seed < 200; seed++) {
-    const t = XZDeal.deal(seed, 0);
-    let r = sealRound({ word: t.word, cards: t.cards, picks: [[t.rivals[0][0]], ...t.rivals], first: 1 });
+    const t = XZDeal.plan(seed)[0];
+    let r = sealRound({ word: t.word, cards: t.cards, picks: [[t.rivals[1][0]], ...Object.values(t.rivals)], first: 1 });
     while (r.phase !== 'done') r = pointCard(r, r.turn, XZAI.choosePoint(seatView(r, r.turn))).state;
     for (const e of r.ledger.filter(x => x.fell)) {
       found++;
@@ -142,7 +148,7 @@ test('可解释的误判：对手指了没人附和的图，依据都来自这�
       for (const s of [1, 2, 3]) {
         const o = XZAI.outlook(t.word, e.card, s);
         for (const f of [...o.found, ...o.seen, ...XZAI.whyPicked(t.word, e.card, s)]) assert.ok(all.includes(f));
-        if (s !== e.seat) assert.ok(XZAI.score(t.word, e.card, s) <= 3.3 + 1e-9 || t.rivals[s - 1].length === MAX_PICKS);
+        if (s !== e.seat) assert.ok(XZAI.score(t.word, e.card, s) <= 3.3 + 1e-9 || t.rivals[s].length === MAX_PICKS);
       }
     }
   }

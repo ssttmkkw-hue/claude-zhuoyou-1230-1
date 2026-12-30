@@ -65,28 +65,34 @@ test.after(() => {
   server?.closeAllConnections();
 });
 
-/* 种子 12：第一题“离开”，三名对手选了 1、6／1、6／1、6、9；第二题“秘密” */
-async function openPage(width, height, seed = 12) {
-  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+/* 种子 27（单人）：第一题“离开”，三名对手都选了 1、7，没有人选 2、3、4，小满选得最多；第二题“守护”。
+   每个页面用独立的浏览器环境，互不共享存档。start 为空时停在首页，before 是页面脚本之前运行的代码。 */
+async function openPage(width, height, { seed = 27, start = '#action', before = '' } = {}) {
+  const { browserContextId } = await send('Target.createBrowserContext');
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const s = (m, p) => send(m, p, sessionId);
   for (const d of ['Page', 'Runtime', 'Log', 'Network']) await s(`${d}.enable`);
   await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
   await s('Emulation.setTouchEmulationEnabled', { enabled: true });
+  if (before) await s('Page.addScriptToEvaluateOnNewDocument', { source: before });
   await s('Page.navigate', { url: `${origin}${BASE}?seed=${seed}` });
   const js = async expression => {
     const r = await s('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
     return r.result.value;
   };
-  for (let i = 0; i < 100 && !(await js('document.querySelectorAll(".pick").length === 9')); i++) await sleep(30);
+  const ready = async () => { for (let i = 0; i < 100 && !(await js('document.readyState === "complete" && !!document.querySelector("#action").textContent')); i++) await sleep(30); };
+  await ready();
   const tapAt = async (x, y) => {
     await s('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await s('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
   const centre = sel => js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`);
+  if (start) { await tapAt(...await centre(start)); await sleep(400); }
   return {
     s, js, tapAt, centre,
+    reload: async () => { await s('Page.reload'); await sleep(200); await ready(); },
     tap: async sel => { await tapAt(...await centre(sel)); await sleep(30); },
     text: sel => js(`document.querySelector(${JSON.stringify(sel)}).textContent`),
     picked: () => js('[...document.querySelectorAll(".pick[aria-pressed=true]")].map(b=>[...document.querySelectorAll(".pick")].indexOf(b)+1).join()'),
@@ -102,7 +108,7 @@ async function openPage(width, height, seed = 12) {
       const { data } = await s('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync(path.join(process.env.SHOTS, `${width}-${name}.png`), Buffer.from(data, 'base64'));
     },
-    close: () => send('Target.closeTarget', { targetId })
+    close: () => send('Target.disposeBrowserContext', { browserContextId })
   };
 }
 const card = n => `.card:nth-child(${n}) .pick`;
@@ -113,16 +119,17 @@ const AUDIT = `(()=>{
   const scope = document.querySelector('dialog[open]') || document, bad = [];
   for (const b of scope.querySelectorAll('button')) {
     const r = b.getBoundingClientRect();
-    if (!r.width) continue;
+    if (!r.width || b.closest('details')) continue;
     const name = b.getAttribute('aria-label') || b.textContent;
     if (r.width < 44 || r.height < 44) bad.push(name + ' 太小 ' + r.width + 'x' + r.height);
     if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(name + ' 超出视口');
     if (!b.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2))) bad.push(name + ' 被遮挡');
   }
   const m = document.querySelector('.minds'), box = m.getBoundingClientRect();
-  if (m.offsetWidth && (m.firstChild.getBoundingClientRect().left < box.left - .5 || m.lastChild.getBoundingClientRect().right > box.right + .5)) bad.push('偏好栏超出边距');
+  if (m.offsetWidth && m.firstChild && (m.firstChild.getBoundingClientRect().left < box.left - .5 || m.lastChild.getBoundingClientRect().right > box.right + .5)) bad.push('偏好栏超出边距');
   const d = document.documentElement;
   for (const e of document.querySelectorAll('.seat')) if (e.getBoundingClientRect().right > innerWidth) bad.push('席位出屏');
+  for (const e of document.querySelectorAll('.home, .gate, .result')) if (e.offsetWidth && e.scrollWidth > e.clientWidth) bad.push('内容横向溢出');
   if (d.scrollWidth > innerWidth) bad.push('横向滚动');
   if (d.scrollHeight > innerHeight) bad.push('纵向滚动');
   return bad;
@@ -246,7 +253,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932], [390, 664]]) {
     await p.shot('10-reasons');
 
     await p.tap('#action');
-    assert.equal(await p.text('#word'), '秘密');
+    assert.equal(await p.text('#word'), '守护');
     assert.equal(await p.picked(), '');
     assert.equal(await p.js('document.querySelectorAll(".hits").length'), 0);
     await p.close();
@@ -313,7 +320,7 @@ test('自己坠落后旁观到底，下一轮由下家先指；连点不会替�
   await p.tap(card(2));
   await p.tap('#action'); await p.settle();
   await p.tap('#confirmLock'); await p.settle();
-  assert.match(await p.text('#sealedDark'), /老顾选得最多/);
+  assert.match(await p.text('#sealedDark'), /小满选得最多/);
   await p.tap('#sealedGo'); await p.settle();
   await p.tap(card(2));
   const at = await p.centre('#action');
@@ -360,7 +367,7 @@ test('揭开前不解释，揭开后大图里能看到依据；同种子再开�
   assert.deepEqual(await p.js(AUDIT), []);
   await p.shot('13-why');
   await p.close();
-  const q = await openPage(320, 568), other = await openPage(320, 568, 13);
+  const q = await openPage(320, 568), other = await openPage(320, 568, { seed: 13 });
   assert.equal(await q.js(`(${cards})()`), first);
   assert.notEqual(await other.js(`(${cards})()`), first);
   await q.close(); await other.close();
@@ -375,7 +382,234 @@ test('加载后断网仍可走完一轮并开下一轮', async () => {
   await p.tap('#sealedGo'); await p.settle();
   await p.tap(card(4));
   for (let i = 0; i < 14 && await p.text('#word') === '离开'; i++) { await p.tap('#action'); await p.settle(); }
-  assert.equal(await p.text('#word'), '秘密');
+  assert.equal(await p.text('#word'), '守护');
+  await p.close();
+});
+
+const pickAndLock = async (p, ...ns) => {
+  for (const n of ns) await p.tap(card(n));
+  await p.tap('#action'); await p.settle();
+  await p.tap('#confirmLock'); await p.settle();
+};
+const ownCard = p => p.js('[...document.querySelectorAll(".pick")].findIndex(b => b.getAttribute("aria-disabled") === "false") + 1');
+const ticks = p => p.js('document.querySelectorAll(".pick[aria-pressed=true]").length');
+const saved = p => p.js('JSON.parse(JSON.parse(localStorage.getItem("xinzhao-save")).data)');
+/* 页面里不许出现的暗选痕迹：勾选标记、可指标记、确认缩略图、“你选过”字样 */
+const LEAKS = `[...document.querySelectorAll('.pick[aria-pressed=true], .pick[aria-disabled=false], #confirmThumbs svg')].length
+  + (/你选过/.test([...document.querySelectorAll('.pick')].map(b => b.getAttribute('aria-label')).join()) ? 1 : 0)`;
+
+/* 把当前这一轮揭完，停在本轮结算 */
+async function finishRound(p, check) {
+  for (let i = 0; i < 40; i++) {
+    const text = await p.text('#action');
+    if (text === '看结算') { await p.tap('#action'); await p.settle(); return; }
+    if (text === '点一张你选过的图') await p.tap(card(await ownCard(p)));
+    await p.tap('#action'); await p.settle();
+    if (check) await check();
+  }
+  throw new Error('这一轮没有结束');
+}
+
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：首页、单人四轮到总榜、回看、同题重玩`, async () => {
+    const p = await openPage(w, h, { start: null });
+    assert.deepEqual(await p.js(AUDIT), []);
+    assert.equal(await p.js('document.getElementById("home").scrollHeight <= document.getElementById("home").clientHeight + 1'), true, '首页一屏放得下');
+    await p.shot('20-home');
+    await p.tap('#action'); await p.settle();
+    const seen = [], words = [], sums = [0, 0, 0, 0];
+    for (let n = 1; n <= 4; n++) {
+      assert.match(await p.text('#count'), new RegExp(`第 ${n} / 4 轮`));
+      seen.push(...await p.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card)'));
+      words.push(await p.text('#word'));
+      await p.shot(`21-round${n}`);
+      await pickAndLock(p, 1, 5);
+      await p.tap('#sealedGo'); await p.settle();
+      assert.equal(await p.js('document.querySelector(".seat.turn .badge").textContent'), '你陶满顾'[n - 1], '每轮由下一席先指');
+      await finishRound(p);
+      (await seatStars(p)).forEach((v, s) => { sums[s] += v; });
+      assert.deepEqual(await p.js(AUDIT), []);
+      if (n > 1) {
+        const line = await p.text('.sofar');
+        assert.ok(line.startsWith(`前 ${n} 轮合计：`));
+        ['你', '阿陶', '小满', '老顾'].forEach((name, s) => assert.match(line, new RegExp(`[：，]${name} ${sums[s]}(，|$)`)));
+      };
+      assert.equal(await p.text('#action'), n < 4 ? `开始第 ${n + 1} 轮` : '看总榜');
+      await p.tap('#action'); await p.settle();
+    }
+    assert.equal(new Set(seen).size, 36, '四轮不重图');
+    assert.equal(new Set(words).size, 4);
+    assert.match(await p.text('#hint'), new RegExp(`^你四轮共得 ${sums[0]} 星，(并列)?第 \\d 名$`));
+    assert.deepEqual(await p.js('[...document.querySelectorAll("#result > .board .total")].map(e => parseInt(e.textContent))'), sums.slice().sort((a, b) => b - a));
+    assert.deepEqual(await p.js(AUDIT), []);
+    assert.deepEqual(await p.js(FITS), []);
+    await p.shot('22-final');
+    await p.tap('details:nth-of-type(2) summary');
+    assert.equal(await p.js('document.querySelector("details:nth-of-type(2)").open'), true);
+    assert.ok(await p.js('document.querySelectorAll("details:nth-of-type(2) .log li").length > 1'));
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.shot('23-review');
+    await p.reload(); await p.settle();
+    assert.equal(await p.text('#word'), '总榜', '刷新后仍在总榜，不重复入账');
+    assert.deepEqual(await p.js('[...document.querySelectorAll("#result > .board .total")].map(e => parseInt(e.textContent))'), sums.slice().sort((a, b) => b - a));
+    await p.tap('#second'); await p.settle();
+    assert.equal(await p.text('#word'), words[0]);
+    assert.deepEqual(await p.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card)'), seen.slice(0, 9), '同题重玩完全一样');
+    await p.close();
+  });
+}
+
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：两人同机走完一局再换题，交接前后不露暗选`, async () => {
+    const p = await openPage(w, h, { start: '#second' });
+    assert.match(await p.text('#gate'), /请交给甲/);
+    await p.shot('30-gate');
+    const names = ['甲', '阿陶', '乙', '老顾'], words = [];
+    let hands = 0;
+    for (let n = 1; n <= 4; n++) {
+      words.push(await p.text('#word'));
+      for (const [who, picks] of [['甲', [1, 2]], ['乙', [1, 3, 4]]]) {
+        assert.match(await p.text('#gate'), new RegExp(`请交给${who}`));
+        assert.equal(await p.js('document.querySelectorAll(".pick").length'), 0, '交接时图也卸掉');
+        assert.equal(await p.js(LEAKS), 0);
+        assert.deepEqual(await p.js(AUDIT), []);
+        await p.tap('#action'); await p.settle();
+        assert.equal(await p.picked(), '', '下一位从零选起');
+        assert.deepEqual(await p.js(AUDIT), []);
+        assert.deepEqual(await p.js(FITS), []);
+        assert.match(await p.text('#minds'), /^陶阿陶看物件顾老顾看构图$/);
+        await pickAndLock(p, ...picks);
+      }
+      assert.equal(await p.js(LEAKS), 0, '公布张数时没有暗选');
+      assert.match(await p.text('#sealedTally'), /甲2 张.*乙3 张/);
+      await p.tap('#sealedGo'); await p.settle();
+      await finishRound(p, async () => {
+        const label = await p.text('#action');
+        const own = await ticks(p);
+        if (/^点一张/.test(label)) { hands++; assert.equal(own, label && (await p.text('#hint')).startsWith('甲') ? 2 : 3, '只标当前领航员的勾选'); if (n === 1) await p.shot('31-duo-mine'); }
+        else { assert.equal(await p.js(LEAKS), 0, label); if (n === 1 && /^我是/.test(label)) await p.shot('32-duo-public'); }
+        assert.deepEqual(await p.js(AUDIT), []);
+        assert.deepEqual(await p.js(FITS), []);
+      });
+      assert.match(await p.text('#hint'), /^甲得 -?\d+ 星，.*；乙得 -?\d+ 星，/);
+      assert.deepEqual(await p.js(FITS), []);
+      if (n === 1) await p.shot('33-duo-result');
+      await p.tap('#action'); await p.settle();
+    }
+    assert.match(await p.text('#hint'), /^甲四轮共得 .*；乙四轮共得 /);
+    assert.deepEqual((await p.js('[...document.querySelectorAll("#result > .board .sum b")].map(e => e.textContent)')).sort(), names.sort());
+    assert.ok(hands >= 4, '真人指过图，暗选检查确实跑过');
+    await p.shot('34-duo-final');
+    await p.tap('#action'); await p.settle();
+    assert.match(await p.text('#gate'), /请交给甲/, '换题后仍是双人局');
+    assert.ok(!words.includes(await p.text('#word')), '换题后换一组词');
+    await p.close();
+  });
+}
+
+test('刷新恢复：选图途中、锁定后、揭图途中都回到最后一步', async () => {
+  const p = await openPage(390, 844);
+  await p.tap(card(1)); await p.tap(card(5));
+  await p.reload();
+  assert.equal(await p.picked(), '1,5');
+  await pickAndLock(p);
+  await p.reload();
+  assert.equal(await p.isOpen('sealed'), false);
+  assert.match(await p.text('#hint'), /你先指/);
+  await p.tap(card(1)); await p.tap('#action'); await p.settle();
+  await p.tap('#action'); await p.settle();
+  const before = await saved(p), stars = await seatStars(p), hits = await p.js('document.querySelectorAll(".hits").length');
+  assert.deepEqual([before.roundNo, before.stage, before.log[0].moves.length], [1, 'reveal', 2]);
+  assert.ok(before.id && before.seed === '27' && before.seq > 0 && 'actor' in before);
+  await p.reload();
+  assert.deepEqual(await seatStars(p), stars);
+  assert.equal(await p.js('document.querySelectorAll(".hits").length'), hits);
+  assert.deepEqual(await saved(p), before);
+  // 坏掉的存档：回到首页，不报错
+  await p.js('localStorage.setItem("xinzhao-save", localStorage.getItem("xinzhao-save").replace("reveal", "final"))');
+  await p.reload();
+  assert.equal(await p.js('document.body.classList.contains("athome") && document.getElementById("resume").hidden'), true);
+  await p.close();
+});
+
+test('双人局刷新或切到后台后，都要重新确认才显示暗选', async () => {
+  const p = await openPage(390, 844, { start: '#second' });
+  const hide = () => p.js(`Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange')); delete document.hidden`);
+  await p.tap('#action'); await p.settle();
+  await p.tap(card(1)); await p.tap(card(2));
+  await p.tap('#action'); await p.settle();
+  assert.equal(await p.isOpen('confirm'), true);
+  await hide();
+  assert.equal(await p.isOpen('confirm'), false);
+  assert.equal(await p.js(LEAKS), 0);
+  assert.match(await p.text('#gate'), /请交给甲/);
+  await p.settle(); await p.tap('#action'); await p.settle();
+  assert.equal(await p.picked(), '1,2', '草稿还在');
+  await p.reload();
+  assert.equal(await p.js(LEAKS), 0);
+  await p.tap('#action'); await p.settle();
+  await pickAndLock(p);
+  await p.tap('#action'); await p.settle();
+  await pickAndLock(p, 3);
+  await p.tap('#sealedGo'); await p.settle();
+  assert.equal(await p.text('#action'), '我是甲，看我的图');
+  await p.tap(card(1));
+  assert.match(await p.text('#hint'), /先交给甲/);
+  await p.tap(zoom(1)); await p.settle();
+  assert.equal(await p.text('#previewPick'), '还没揭开');
+  await p.tap('#previewClose'); await p.settle();
+  await p.tap('#action'); await p.settle();
+  assert.equal(await ticks(p), 2);
+  await p.tap(zoom(1)); await p.settle();
+  assert.equal(await p.text('#previewPick'), '准备指这张');
+  await hide();
+  assert.equal(await p.isOpen('preview'), false);
+  assert.equal(await p.js(LEAKS), 0);
+  await p.close();
+});
+
+test('坠落后可一步跳到结算；菜单能重来、回首页、接着玩', async () => {
+  const p = await openPage(320, 568);
+  await pickAndLock(p, 2);
+  await p.tap('#sealedGo'); await p.settle();
+  assert.equal(await p.js('document.getElementById("second").hidden'), true, '还能指图时不能跳');
+  await p.tap(card(2)); await p.tap('#action'); await p.settle();
+  assert.equal(await p.text('#second'), '跳到结算');
+  assert.deepEqual(await p.js(AUDIT), []);
+  await p.shot('24-skip');
+  await p.tap('#menuOpen'); await p.settle();
+  assert.deepEqual(await p.js(AUDIT), []);
+  await p.shot('25-menu');
+  await p.tap('#menuHome'); await p.settle();
+  assert.match(await p.text('#resume'), /继续上一局（单人，第 1 轮）/);
+  assert.deepEqual(await p.js(AUDIT), []);
+  await p.shot('26-home-resume');
+  await p.tap('#resume'); await p.settle();
+  await p.tap('#second'); await p.settle();
+  assert.match(await p.text('#hint'), /^你得 0 星/);
+  assert.ok(await p.js('document.querySelectorAll(".log li").length > 3'));
+  await p.tap('#menuOpen'); await p.settle();
+  await p.tap('#menuAgain'); await p.settle();
+  assert.equal(await p.isOpen('menu'), true, '重来要点两次');
+  await p.tap('#menuAgain'); await p.settle();
+  assert.equal(await p.text('#word'), '离开');
+  assert.match(await p.text('#count'), /第 1 \/ 4 轮/);
+  assert.equal(await p.picked(), '');
+  await p.close();
+});
+
+test('存储不可用：首页说明无法续玩，仍能玩完一轮', async () => {
+  const p = await openPage(320, 568, { start: null, before: `Object.defineProperty(window, 'localStorage', { get() { throw new Error('off'); } })` });
+  assert.match(await p.text('#noSave'), /本局无法续玩/);
+  assert.equal(await p.js('document.getElementById("noSave").hidden'), false);
+  assert.deepEqual(await p.js(AUDIT), []);
+  await p.shot('27-nosave');
+  await p.tap('#action'); await p.settle();
+  await pickAndLock(p, 1);
+  await p.tap('#sealedGo'); await p.settle();
+  await finishRound(p);
+  assert.equal(await p.text('#action'), '开始第 2 轮');
   await p.close();
 });
 
