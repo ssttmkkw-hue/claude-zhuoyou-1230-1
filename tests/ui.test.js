@@ -130,7 +130,7 @@ const AUDIT = `(()=>{
   const scope = document.querySelector('dialog[open]') || document, bad = [];
   for (const b of scope.querySelectorAll('button')) {
     const r = b.getBoundingClientRect();
-    if (!r.width || b.closest('details, .share, .log')) continue;
+    if (!r.width || b.closest('details, .share, .log, .loghead')) continue;
     const name = b.getAttribute('aria-label') || b.textContent;
     if (r.width < 44 || r.height < 44) bad.push(name + ' 太小 ' + r.width + 'x' + r.height);
     /* 结果页往下滚过之后，滚出去的按钮不算出屏，只查宽度 */
@@ -200,7 +200,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932], [390, 664]]) {
     await p.tap('#confirmLock');
     await p.settle();
     assert.equal(await p.isOpen('sealed'), true);
-    assert.match(await p.text('#sealedDark'), /你选得最多/);
+    assert.match(await p.text('#sealedDark'), /你选的张数最多/);
     assert.deepEqual(await p.js(AUDIT), []);
     await p.shot('5-sealed');
     await p.tap('#sealedGo');
@@ -333,7 +333,7 @@ test('自己坠落后旁观到底，下一轮由下家先指；连点不会替�
   await p.tap(card(2));
   await p.tap('#action'); await p.settle();
   await p.tap('#confirmLock'); await p.settle();
-  assert.match(await p.text('#sealedDark'), /小满选得最多/);
+  assert.match(await p.text('#sealedDark'), /小满选的张数最多/);
   await p.tap('#sealedGo'); await p.settle();
   await p.tap(card(2));
   const at = await p.centre('#action');
@@ -371,12 +371,12 @@ test('揭开前不解释，揭开后大图里能看到依据；同种子再开�
   await p.tap('#confirmLock'); await p.settle();
   await p.tap('#sealedGo'); await p.settle();
   await p.tap(zoom(6)); await p.settle();
-  assert.doesNotMatch(await p.text('#previewCaption'), /先看到|感到|留意到|不靠|没有把握|都选了/, '没揭开的图不能透露对手');
+  assert.doesNotMatch(await p.text('#previewCaption'), /觉得|看到|感到|留意到|这次没看|没有把握|都选了/, '没揭开的图不能透露对手');
   await p.tap('#previewClose'); await p.settle();
   await p.tap(card(1));
   await p.tap('#action'); await p.settle();
   await p.tap(zoom(1)); await p.settle();
-  assert.match(await p.text('#previewCaption'), /各得 2 星.*阿陶(先看到|不靠物件)/);
+  assert.match(await p.text('#previewCaption'), /各得 2 星.*阿陶(觉得.+（.+）|这次没看物件，觉得.+（.+）)/);
   assert.deepEqual(await p.js(AUDIT), []);
   await p.shot('13-why');
   await p.close();
@@ -443,10 +443,9 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
       (await seatStars(p)).forEach((v, s) => { sums[s] += v; });
       assert.deepEqual(await p.js(AUDIT), []);
       if (n > 1) {
-        const line = await p.text('.sofar');
-        assert.ok(line.startsWith(`前 ${n} 轮合计：`));
-        ['你', '阿陶', '小满', '老顾'].forEach((name, s) => assert.match(line, new RegExp(`[：，]${name} ${sums[s]}(，|$)`)));
-      };
+        const line = await p.js('[...document.querySelectorAll(".ladder li")].map(e => e.querySelector("span").textContent + e.querySelector("b").textContent)');
+        assert.deepEqual(line.slice().sort(), ['你', '阿陶', '小满', '老顾'].map((name, s) => name + sums[s]).sort());
+      }
       assert.equal(await p.text('#action'), n < 4 ? `开始第 ${n + 1} 轮` : '看总榜');
       await p.tap('#action'); await p.settle();
     }
@@ -658,7 +657,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
         if (i === 1) {
           await p.tap(zoom(order[0])); await p.settle();
           assert.equal(await p.text('#previewPick'), '已揭开');
-          assert.doesNotMatch(await p.text('#previewCaption'), /先看到|感到|留意到/);
+          assert.doesNotMatch(await p.text('#previewCaption'), /觉得|看到|感到|留意到/);
           await p.tap('#previewClose'); await p.settle();
         }
         // 连点只走一步
@@ -832,7 +831,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     // 剪贴板可用时写入链接，不可用时显示出来
     await p.js('Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async t => { window.copied = t; } } })');
     await p.js('document.getElementById("share").scrollIntoView({ block: "center" })');
-    assert.deepEqual(await p.js(AUDIT.replace("querySelectorAll('button')", "querySelectorAll('#share')").replace('details, .share, .log', 'details')), []);
+    assert.deepEqual(await p.js(AUDIT.replace("querySelectorAll('button')", "querySelectorAll('#share')").replace('details, .share, .log, .loghead', 'details')), []);
     await p.tap('#share'); await sleep(50);
     const url = await p.js('window.copied');
     assert.equal(url, `${origin}${BASE}?seed=27&level=hard`);
@@ -1042,7 +1041,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     await p.tap('#action'); await p.settle();
     assert.equal(await p.text('#word'), '图鉴');
     assert.match(await p.text('#hint'), /四轮共 10 分，满分 24 分/);
-    assert.match(await p.text('.crest'), /有同有异7 张想到一处，八次押图中了 3 次/);
+    assert.match(await p.text('.crest'), /有同有异7 张想到一处，八次押图中了 3 次。两人都闭着眼选，平均约 11 分。/);
     assert.equal(await p.js('document.querySelectorAll(".leaf figure").length'), 8);
     await check(); await p.shot('66-pair-album');
     await p.js('document.querySelector(".share").scrollIntoView()'); await p.shot('67-pair-album-end');
@@ -1079,7 +1078,7 @@ test('不带种子的首页：三种玩法都写明，窄屏一屏放得下', as
 });
 
 for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
-  test(`${w}×${h}：第二册走完四轮；连着开的下一局换一册图，刷新后仍记得`, async () => {
+  test(`${w}×${h}：第二册走完四轮；接着是第三册、第一册，三局不重图，刷新后仍记得`, async () => {
     const p = await openPage(w, h, { seed: '', start: null });
     const cards = () => p.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card)');
     await p.tap('#action'); await p.settle();
@@ -1102,13 +1101,54 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     assert.equal(new Set(seen).size, 36);
     const next = async () => { words.push(await p.text('#word')); return cards(); };
     await p.tap('#action'); await p.settle();
-    assert.ok((await next()).every(c => !seen.includes(c)), '换题再来：没有一张重图');
+    const third = await next();
+    assert.ok(third.every(c => Number(c.slice(1)) > 72), '换题再来：换到第三册');
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.shot('82-book3-first');
     await p.reload(); await p.settle();
     await p.tap('#menuOpen'); await p.settle();
     await p.tap('#menuHome'); await p.settle();
     await p.tap('#action'); await p.settle();
-    assert.ok((await next()).every(c => seen.includes(c)), '再下一局回到第二册');
+    assert.ok((await next()).every(c => Number(c.slice(1)) <= 36), '再下一局是第一册');
     assert.equal(new Set(words).size, 6, '词没有重样');
+    await p.close();
+  });
+}
+
+for (const [w, h] of [[320, 568], [390, 664], [430, 932]]) {
+  test(`${w}×${h}：第三册走完四轮，刷新恢复；大图、结算、总榜都放得下`, async () => {
+    const p = await openPage(w, h, { seed: '3-7', start: null });
+    await p.tap('#action'); await p.settle();
+    const seen = [], words = [];
+    for (let n = 1; n <= 4; n++) {
+      seen.push(...await p.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card)'));
+      words.push(await p.text('#word'));
+      assert.deepEqual(await p.js(AUDIT), []);
+      await p.shot(`83-book3-${n}`);
+      if (n === 2) {
+        await p.tap('[data-zoom="4"]'); await p.settle();
+        assert.deepEqual(await p.js(FITS), []);
+        await p.shot('84-book3-zoom');
+        await p.tap('#previewClose'); await p.settle();
+      }
+      await pickAndLock(p, 1, 5);
+      await p.tap('#sealedGo'); await p.settle();
+      await finishRound(p);
+      if (n === 1) {   // 刷新后停在揭完的牌桌，点一下又是同一份结算
+        const before = await p.text('#result');
+        await p.reload(); await p.settle();
+        await p.tap('#action'); await p.settle();
+        assert.equal(await p.text('#result'), before);
+      }
+      assert.deepEqual(await p.js(AUDIT), []);
+      assert.deepEqual(await p.js(FITS), []);
+      await p.shot(`85-book3-result${n}`);
+      await p.tap('#action'); await p.settle();
+    }
+    assert.equal(new Set(seen).size, 36);
+    assert.ok(seen.every(c => Number(c.slice(1)) > 72));
+    assert.ok(words.includes('家'));
+    assert.deepEqual(await p.js(AUDIT), []);
     await p.close();
   });
 }
@@ -1259,7 +1299,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     }
     /* 每轮两张重合；第 1、3、4 轮都押第 1 张得 4 分，第 2 轮甲押第 2 张，两人都押中也得 4 分 */
     assert.match(await b.text('#hint'), /四轮共 16 分/);
-    assert.match(await b.text('.filed'), /图鉴新收 8 张，现有 8 \/ 72/);
+    assert.match(await b.text('.filed'), /图鉴新收 8 张，现有 8 \/ 108/);
     assert.deepEqual(await b.js(AUDIT), []);
     await b.shot('85-far-final');
     const reply = await grab(b);
@@ -1313,7 +1353,104 @@ test('异地链接残缺时说明并照常可玩；先玩别的；战绩可清�
   await q.tap('#albumClear'); await q.settle();
   assert.equal(await q.isOpen('album'), true);
   await q.tap('#albumClear'); await q.settle();
-  assert.match(await q.text('#albumOpen'), /0 \/ 72/);
+  assert.match(await q.text('#albumOpen'), /0 \/ 108/);
+  await p.close();
+});
+
+for (const [w, h] of [[320, 568], [390, 844]]) {
+  test(`${w}×${h}：抢先一次：开关、取消、抢指、刷新、链接都带上`, async () => {
+    const p = await openPage(w, h, { seed: '', start: null });
+    assert.match(await p.text('#rushPref'), /关$/);
+    await p.tap('#rushPref'); await p.settle();
+    assert.match(await p.text('#rushPref'), /开$/);
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.shot('90-rush-home');
+    await p.tap('#action'); await p.settle();
+    await pickAndLock(p, 1, 5, 7);
+    await p.tap('#sealedGo'); await p.settle();
+    await p.tap(card(await ownCard(p))); await p.tap('#action'); await p.settle();
+    for (let i = 0; i < 30 && await p.text('#second') !== '抢先一次'; i++) {   // 第一张就坠落时，下一轮再抢
+      const text = await p.text('#action');
+      if (text === '先选一张图') { await pickAndLock(p, 2, 4, 6); await p.tap('#sealedGo'); } else await p.tap('#action');
+      await p.settle();
+    }
+    const moves = () => p.js('JSON.parse(JSON.parse(localStorage.getItem("xinzhao-save")).data).log.at(-1).moves.length');
+    const n = await moves(), turn = await p.js('document.querySelector(".seat.turn .badge").textContent');
+    await p.tap('#second'); await p.settle();
+    assert.equal(await p.text('#second'), '不抢了');
+    assert.match(await p.text('#hint'), /抢在.*前面/);
+    await p.tap('#second'); await p.settle();
+    await p.tap('#second'); await p.settle();
+    await p.tap(card(await ownCard(p)));
+    assert.match(await p.text('#action'), /^抢先指第 \d 张$/);
+    assert.deepEqual(await p.js(AUDIT), []);
+    assert.deepEqual(await p.js(FITS), []);
+    await p.shot('91-rush-aim');
+    await p.tap('#action'); await p.settle();
+    assert.equal(await moves(), n + 1);
+    assert.notEqual(await p.text('#second'), '抢先一次');
+    const after = await p.js('document.querySelector(".seats").textContent');
+    await p.reload(); await p.settle();
+    assert.equal(await p.js('document.querySelector(".seats").textContent'), after);
+    assert.ok('陶满顾'.includes(turn));
+    await p.close();
+    const q = await openPage(w, h, { seed: 27, query: '&level=normal&rush=1', start: null });
+    assert.match(await q.text('#invite'), /可以抢先一次/);
+    await q.tap('#action'); await q.settle();
+    assert.equal(await q.js('JSON.parse(JSON.parse(localStorage.getItem("xinzhao-save")).data).rush'), true);
+    await q.close();
+  });
+}
+
+test('自动揭图与手点不打架：按住时停下；步子刚走完就点“跳到结算”也有效；不重复入账', async () => {
+  const p = await openPage(390, 844, { auto: true });
+  await pickAndLock(p, 1);
+  await p.tap('#sealedGo'); await p.settle();
+  await p.tap(card(await ownCard(p))); await p.tap('#action'); await p.settle();
+  assert.equal(await p.text('#second'), '跳到结算');
+  assert.equal(await p.js('document.getElementById("action").classList.contains("pacing")'), true);
+  const moves = () => p.js('JSON.parse(JSON.parse(localStorage.getItem("xinzhao-save")).data).log[0].moves.length');
+  const n = await moves(), [x, y] = await p.centre('#second');
+  await p.s('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await sleep(2400);
+  assert.equal(await moves(), n, '手指按着时对手不走');
+  await p.s('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  for (let i = 0; i < 100 && await moves() === n; i++) await sleep(20);
+  await p.tapAt(x, y); await p.settle();   // 自动走完一步的当口点下去
+  assert.equal(await p.js('document.getElementById("result").hidden'), false);
+  const data = await p.js('JSON.parse(JSON.parse(localStorage.getItem("xinzhao-save")).data).log[0].moves');
+  assert.equal(new Set(data).size, data.length);
+  await p.close();
+});
+
+test('结算：理由默认收起、展开后下一轮还记得；第二轮起有总分名次', async () => {
+  const p = await openPage(320, 568);
+  for (let n = 1; n <= 2; n++) {
+    await pickAndLock(p, 1, 2, 3, 4);
+    await p.tap('#sealedGo'); await p.settle();
+    if (n === 2) {
+      assert.equal(await p.js('document.querySelectorAll(".seat .tot").length'), 4);
+      assert.deepEqual(await p.js(AUDIT), []);
+      assert.deepEqual(await p.js(FITS), []);
+      await p.shot('92-seats-total');
+    }
+    await finishRound(p);
+    const shown = () => p.js('[...document.querySelectorAll(".log small")].some(e => e.offsetHeight > 0)');
+    assert.equal(await shown(), n === 2);
+    await p.shot(`93-result${n}`);
+    if (n === 1) {
+      await p.js('document.querySelector("[data-why]").scrollIntoView()');
+      await p.tap('[data-why]'); await p.settle();
+      assert.equal(await shown(), true);
+      await p.shot('94-whys');
+    } else {
+      const rows = await p.js('[...document.querySelectorAll(".ladder b")].map(e => Number(e.textContent))');
+      assert.deepEqual(rows, rows.slice().sort((a, b) => b - a));
+      const seats = await p.js('[...document.querySelectorAll(".seat .tot")].map(e => Number(e.textContent.match(/\\d+/)[0]))');
+      assert.deepEqual(rows, seats.sort((a, b) => b - a));
+    }
+    await p.tap('#action'); await p.settle();
+  }
   await p.close();
 });
 

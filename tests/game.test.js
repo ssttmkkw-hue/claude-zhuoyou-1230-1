@@ -61,11 +61,11 @@ test('存档：每个状态都能原样读回，包括选到一半', () => {
   }
 });
 
-test('第二册：两种模式各二十局走完，存档原样读回；与第一册的指纹不同', () => {
-  for (const mode of ['solo', 'duo']) for (let i = 0; i < 20; i++) {
-    const g = playOut(mode, `2-${i}`, x => { if (i < 3) assert.deepEqual(G.unpack(G.pack(x)), x); });
+test('第二、三册：两种模式各二十局走完，存档原样读回；与第一册的指纹不同', () => {
+  for (const book of [2, 3]) for (const mode of ['solo', 'duo']) for (let i = 0; i < 20; i++) {
+    const g = playOut(mode, `${book}-${i}`, x => { if (i < 3) assert.deepEqual(G.unpack(G.pack(x)), x); });
     assert.equal(new Set(g.rounds.flatMap(r => r.topic.cards)).size, 36);
-    assert.ok(g.topics.every(t => t.cards.every(c => Number(c.slice(1)) > 36)));
+    assert.ok(g.topics.every(t => t.cards.every(c => Math.ceil(Number(c.slice(1)) / 36) === book)));
   }
   const d = JSON.parse(G.pack(start('solo', '2-1')));
   assert.notEqual(d.stamp, JSON.parse(G.pack(start('solo', 1))).stamp);
@@ -142,4 +142,35 @@ test('跳到结算：真人都出局才行，结果与逐步旁观完全一样',
     });
   }
   assert.ok(compared > 40, `只比较了 ${compared} 局`);
+});
+
+test('抢先一次：只在轮到对手时、每局一回；指完由那名对手接着走；存取、战绩分开', () => {
+  let used = 0;
+  for (let seed = 0; seed < 60; seed++) {
+    let g = G.create({ id: 'r', seed, rush: true });
+    while (G.stage(g) !== 'final') {
+      const at = G.stage(g), now = G.current(g), seat = G.actor(g);
+      if (seed < 8) assert.deepEqual(G.unpack(G.pack(g)), g);
+      if (at === 'pick') {
+        assert.equal(G.canRush(g), false);
+        for (const card of now.topic.cards.slice(0, 3)) g = must(g, { type: 'toggle', card });
+        g = must(g, { type: 'lock' });
+      } else if (at === 'scored') g = must(g, { type: 'next' });
+      else if (G.canRush(g)) {
+        assert.equal(g.rushed, null);
+        const card = now.round.picks[0].find(c => !now.round.revealed.includes(c));
+        assert.equal(G.act(g, { type: 'rush', card: now.topic.cards[8] }).ok, false, '没选过的图不能抢');
+        g = must(g, { type: 'rush', card });
+        used++;
+        const { round } = G.current(g), e = round.ledger.at(-1);
+        assert.deepEqual([e.seat, e.card], [0, card]);
+        if (round.picks[seat].some(c => !round.revealed.includes(c))) assert.equal(round.turn, seat, '还给被抢的对手');
+        assert.equal(G.canRush(g), false);
+        assert.equal(G.act(g, { type: 'rush', card }).ok, false);
+      } else g = must(g, seat === 0 ? { type: 'point', card: now.round.picks[0].find(c => !now.round.revealed.includes(c)) } : { type: 'ai' });
+    }
+    if (seed < 8) assert.deepEqual(G.unpack(G.pack(g)), g);
+  }
+  assert.equal(used, 60);
+  for (const o of [{}, { mode: 'duo', rush: true }]) assert.equal(G.create({ id: 'x', seed: 1, ...o }).rush, false);
 });

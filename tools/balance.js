@@ -41,7 +41,7 @@ function measure(name, n, { book = 1, ...options } = {}) {
   let win = 0, rank = 0, fell = 0, dark = 0;
   const mean = [0, 0, 0, 0], words = {};
   for (let i = 0; i < n; i++) {
-    const game = playOut(book === 2 ? `2-${i}` : `bal${i}`, PLAYERS[name], options), rows = G.totals(game);
+    const game = playOut(book > 1 ? `${book}-${i}` : `bal${i}`, PLAYERS[name], options), rows = G.totals(game);
     const me = rows.find(r => r.seat === 0);
     if (me.rank === 1) win++;
     rank += me.rank;

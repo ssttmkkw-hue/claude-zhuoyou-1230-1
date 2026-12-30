@@ -17,14 +17,14 @@
   }
 
   function entryOf(game) {
-    const kind = kindOf(game), key = [game.mode, game.level, game.seed].join('|');
+    const kind = kindOf(game), key = [game.mode, game.level, game.seed, ...(game.rush ? ['rush'] : [])].join('|');
     if (game.mode === 'pair') return { key, kind, score: root.XZPair.total(game) };
     const sums = root.XZGame.totals(game), of = h => sums.find(r => r.seat === h);
     if (kind === 'duo') {
       const [a, b] = root.XZGame.humans(game).map(h => of(h).total);
       return { key, kind, score: Math.max(a, b), won: a === b ? 0 : a > b ? 1 : 2 };
     }
-    return { key, kind, level: game.level, score: of(0).total, won: of(0).rank === 1 ? 1 : 0 };
+    return { key, kind, level: game.level, score: of(0).total, won: of(0).rank === 1 ? 1 : 0, ...(game.rush && { rush: true }) };
   }
 
   /* 返回新的记录、这局新收的图；counted 为假表示这题以前记过，什么都没改 */
@@ -59,8 +59,9 @@
   function summary({ games }) {
     const of = test => games.filter(test), best = list => Math.max(...list.map(g => g.score));
     const wins = (list, n) => list.filter(g => g.won === n).length;
-    const rows = Object.entries(root.XZAI.LEVELS).map(([id, l]) => [`一个人玩，${l.name}`, of(g => g.kind === 'solo' && g.level === id),
-      list => `得第一 ${wins(list, 1)} 次，最高 ${best(list)} 星`]);
+    const rows = [false, true].flatMap(rush => Object.entries(root.XZAI.LEVELS).map(([id, l]) =>
+      [`一个人玩，${l.name}${rush ? '，可抢先' : ''}`, of(g => g.kind === 'solo' && g.level === id && !!g.rush === rush),
+        list => `得第一 ${wins(list, 1)} 次，最高 ${best(list)} 星`]));
     const mean = list => `最高 ${best(list)} 分，平均 ${Math.round(list.reduce((n, g) => n + g.score, 0) / list.length)} 分`;
     rows.push(['两人对战', of(g => g.kind === 'duo'), list => `甲胜 ${wins(list, 1)}，乙胜 ${wins(list, 2)}，平 ${wins(list, 0)}`],
       ['两人默契', of(g => g.kind === 'pair'), mean], ['异地默契', of(g => g.kind === 'far'), mean]);

@@ -113,6 +113,46 @@ main { flex: 1; min-height: 0; container-type: size; display: grid; grid-templat
   @keyframes land { from { opacity: 0; transform: scale(.4); } }
 }
 
+/* 揭开的三种样子：两人是金边加光晕，多人是一圈圈散开，独选的往下沉并变暗 */
+.revealing .two .pick { box-shadow: 0 0 0 2px var(--mark); }
+.revealing .many .pick { box-shadow: 0 0 0 2px #a9d8f5; }
+.revealing .two.last .pick { box-shadow: 0 0 0 3px var(--ground), 0 0 0 6px var(--mark); }
+.revealing .many.last .pick { box-shadow: 0 0 0 3px var(--ground), 0 0 0 6px #a9d8f5; }
+.card.last { z-index: 1; }
+.burst {
+  position: absolute; inset: 0 0 26px; z-index: 2; pointer-events: none; opacity: 0; border-radius: 6px 6px 0 0;
+  display: grid; place-content: center; justify-items: center; gap: 4px; background: rgba(10, 26, 22, .72);
+}
+.burst > span { display: flex; } .burst .badge { width: 26px; height: 26px; font-size: 15px; }
+.burst b { font-size: 19px; line-height: 1.2; color: var(--mark); white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+  .burst { animation: burst 1.15s ease-out; }
+  .burst .badge { animation: join .4s ease-out backwards; }
+  .burst .badge:first-child { --from: -18px; } .burst .badge:last-child { --from: 18px; }
+  .card.fresh.two::before, .card.fresh.many::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: 6px; pointer-events: none; }
+  .card.fresh.two::before { animation: glow .9s ease-out; }
+  .card.fresh.many::before { animation: ripple .9s ease-out; }
+  @keyframes burst { 0% { opacity: 0; } 15%, 75% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes join { from { transform: translateX(var(--from, 0)) scale(.5); } }
+  @keyframes glow { 30% { box-shadow: 0 0 26px 10px var(--mark); } }
+  @keyframes ripple { 0% { box-shadow: 0 0 0 0 #a9d8f5, 0 0 0 0 #a9d8f588; } 100% { box-shadow: 0 0 0 16px #a9d8f500, 0 0 0 30px #a9d8f500; } }
+}
+
+/* 自动揭图的倒计时 */
+#action { position: relative; overflow: hidden; }
+#action.pacing::after { content: ""; position: absolute; left: 0; bottom: 0; width: 100%; height: 5px; background: var(--mark-ink); opacity: .55; transform-origin: left; }
+@media (prefers-reduced-motion: no-preference) { #action.pacing::after { animation: pace var(--pace) linear; } @keyframes pace { from { transform: scaleX(0); } } }
+
+.finest { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; padding: 10px; border-radius: 10px; background: var(--raised); font-size: 14px; }
+.finest svg { width: 72px; height: 90px; flex: none; border-radius: 6px; }
+.finest b { display: flex; align-items: center; gap: 3px; margin: 2px 0; font-size: 19px; color: var(--mark); } .finest .badge { width: 24px; height: 24px; font-size: 14px; }
+.finest small { display: block; margin-top: 2px; font-size: 13px; color: var(--soft); }
+.ladder { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ladder li { display: grid; justify-items: center; padding: 6px 2px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; }
+.ladder b { font-size: 18px; color: var(--mark); } .ladder small { font-size: 12px; color: var(--soft); white-space: nowrap; }
+.loghead { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; } .result .loghead > * { margin: 0; } .loghead .quiet { padding-right: 2px; }
+.result:not(.whys) .loghead + .log small { display: none; }
+
 .result { width: 100%; height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 .result ol { list-style: none; padding: 0; }
 .board li { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-bottom: 1px solid var(--raised); }

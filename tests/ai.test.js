@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-for (const f of ['rules', 'scenes', 'scenes2']) require(`../js/${f}.js`);
+for (const f of ['rules', 'scenes', 'scenes2', 'scenes3']) require(`../js/${f}.js`);
 const { judge, opposites } = require('../tools/vet.js');
 const { XZRules, XZScenes, XZFeatures, XZWords, XZRoutes, XZBooks, XZAI, XZDeal } = globalThis;
 const { MAX_PICKS, sealRound, pointCard, seatView } = XZRules;
@@ -10,16 +10,17 @@ const OLD27 = [['离开','p19,p17,p34,p28,p31,p07,p32,p01,p21'],
   ['守护','p30,p03,p08,p13,p33,p36,p06,p22,p11'],
   ['梦境','p24,p05,p15,p29,p02,p20,p18,p14,p12'],
   ['礼物','p26,p27,p23,p35,p09,p04,p25,p16,p10']];
-const OLD_STAMP = 0.8244113114196807;
+const OLD_STAMP = 0.8244113114196807, OLD_STAMP2 = 0.1242453008890152;
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
 
-test('图与标注一一对应；图里无 id 与外链；说明不含提示词和情绪词', () => {
+test('图与标注一一对应；图里无 id 与外链；说明不含同册的提示词和情绪词', () => {
   assert.deepEqual(Object.keys(XZFeatures), IDS);
   assert.equal(new Set(IDS.map(id => XZScenes[id].art)).size, IDS.length);
   const moods = new Set(IDS.flatMap(id => XZFeatures[id].mood));
   for (const id of IDS) {
     assert.doesNotMatch(XZScenes[id].art, /\sid=|href|url\(|undefined|NaN/);
-    for (const w of [...moods, ...XZWords.map(x => x.word)]) assert.ok(!XZScenes[id].alt.includes(w), `${id} 含 ${w}`);
+    const words = XZBooks.find(b => b.cards.includes(id)).words.map(x => x.word);
+    for (const w of [...moods, ...words]) assert.ok(!XZScenes[id].alt.includes(w), `${id} 含 ${w}`);
   }
 });
 
@@ -88,19 +89,19 @@ test('选图与九张图的摆放、席位外的信息无关', () => {
   }
 });
 
-test('两册共七十二图、二十四词，互不相同，每词都有四套预审九宫格', () => {
-  assert.equal(IDS.length, 72);
+test('三册共一百零八图、三十六词，互不相同，每词都有四套预审九宫格', () => {
+  assert.equal(IDS.length, 108);
   assert.deepEqual(XZBooks.flatMap(b => b.cards), IDS);
   assert.deepEqual(XZBooks.flatMap(b => b.words), XZWords);
   assert.deepEqual(XZBooks.flatMap(b => b.routes), XZRoutes);
-  assert.equal(new Set(XZWords.map(w => w.word)).size, 24);
+  assert.equal(new Set(XZWords.map(w => w.word)).size, 36);
   for (const w of XZWords) assert.equal(XZRoutes.flat().filter(t => t.word === w.word).length, 4, w.word);
 });
 
 test('收录的路线：四题四词，正好用完一册三十六张图，每题都通过单人与双人预审', () => {
   for (const book of XZBooks) for (const route of book.routes) {
     assert.equal(new Set(route.map(t => t.word)).size, 4);
-    assert.deepEqual(route.flatMap(t => t.cards).sort(), book.cards);
+    assert.deepEqual(route.flatMap(t => t.cards).sort(), book.cards.slice().sort());
     assert.ok(route.every(t => book.words.some(w => w.word === t.word)));
     for (const t of route) {
       assert.equal(t.cards.length, 9);
@@ -110,8 +111,8 @@ test('收录的路线：四题四词，正好用完一册三十六张图，每�
   }
 });
 
-test('两册的单人双人各一千个种子：四题合格、全程不重图；重跑完全一致', () => {
-  for (const pre of ['', '2-']) for (const seats of [[1, 2, 3], [1, 3]]) {
+test('三册的单人双人各一千个种子：四题合格、全程不重图；重跑完全一致', () => {
+  for (const pre of ['', '2-', '3-']) for (const seats of [[1, 2, 3], [1, 3]]) {
     const run = () => Array.from({ length: 1000 }, (_, seed) => XZDeal.plan(pre + seed, seats));
     const all = run();
     for (const game of all) {
@@ -129,25 +130,37 @@ test('两册的单人双人各一千个种子：四题合格、全程不重图�
   }
 });
 
-test('老种子的题目不变：没有“2-”前缀的都用第一册', () => {
-  for (const seed of [27, '27', 'abc', '2', '-2', '2-', '2-x', '12-5']) assert.equal(XZDeal.bookOf(seed), 0, seed);
+test('老种子的题目不变：没有“2-”“3-”前缀的都用第一册', () => {
+  for (const seed of [27, '27', 'abc', '2', '-2', '2-', '2-x', '12-5', '3', '3-x', '4-5', '13-5']) assert.equal(XZDeal.bookOf(seed), 0, seed);
   assert.equal(XZDeal.bookOf('2-27'), 1);
+  assert.equal(XZDeal.bookOf('3-27'), 2);
+  assert.equal(XZDeal.stampOf('2-27', 2), OLD_STAMP2, '第二册的旧存档仍可接着玩');
   // 第 7 轮发布时 27 号单人局的样子，发出去的链接靠它
   assert.deepEqual(XZDeal.plan(27).map(t => t.word), OLD27.map(t => t[0]));
   assert.deepEqual(XZDeal.plan(27).map(t => t.cards.join()), OLD27.map(t => t[1]));
   assert.equal(XZDeal.stampOf(27, 2), OLD_STAMP, '第一册的旧存档仍可接着玩');
 });
 
-test('连着开五十局：相邻两局不重图，任意六局的二十四个词不重样', () => {
+test('连着开五十局：任意三局不重图，任意九局的三十六个词不重样', () => {
   let recent = [], n = 0;
   const wordsOf = seed => XZDeal.plan(seed).map(t => t.word), log = [];
   for (let i = 0; i < 50; i++) {
     const seed = XZDeal.fresh(recent, () => Math.floor(XZDeal.chance('fresh', n++) * 1e9), wordsOf);
     log.push(XZDeal.plan(seed));
-    recent = [{ seed, words: wordsOf(seed) }, ...recent].slice(0, 5);
+    recent = [{ seed, words: wordsOf(seed) }, ...recent].slice(0, XZDeal.RECALL);
   }
-  for (let i = 1; i < log.length; i++) assert.equal(new Set([...log[i - 1], ...log[i]].flatMap(t => t.cards)).size, 72);
-  for (let i = 5; i < log.length; i++) assert.equal(new Set(log.slice(i - 5, i + 1).flat().map(t => t.word)).size, 24);
+  for (let i = 2; i < log.length; i++) assert.equal(new Set(log.slice(i - 2, i + 1).flat().flatMap(t => t.cards)).size, 108);
+  for (let i = 8; i < log.length; i++) assert.equal(new Set(log.slice(i - 8, i + 1).flat().map(t => t.word)).size, 36);
+});
+
+test('换册：头一局用第二册；只玩过前两册的老玩家，下一局就是第三册', () => {
+  const next = (...seeds) => XZDeal.bookOf(XZDeal.fresh(seeds.map(seed => ({ seed, words: [] })), () => 7, () => []));
+  assert.equal(next(), 1);
+  assert.equal(next('2-1'), 2);
+  assert.equal(next('5', '2-1', '6', '2-2', '7'), 2);
+  assert.equal(next('2-1', '5', '2-2', '6'), 2);
+  assert.equal(next('3-1', '2-1', '5'), 0);
+  assert.equal(next('3-1', '3-2', '3-3'), 0, '反复开第三册的链接，也会换开');
 });
 
 test('不合格的题组会被跳过，全都不合格则报错', () => {
@@ -205,4 +218,19 @@ test('可解释的误判：对手指了没人附和的图，依据都来自这�
     }
   }
   assert.ok(found > 50, `只出现 ${found} 次`);
+});
+
+test('理由：三十六个词每词八句，每个关联项都有话说，读得通、不重样', () => {
+  require('../js/voices.js');
+  const { XZVoices } = globalThis, seen = new Set();
+  assert.deepEqual(Object.keys(XZVoices.LINES), XZWords.map(w => w.word));
+  for (const w of XZWords) {
+    assert.equal(XZVoices.LINES[w.word].split('|').length, 8, w.word);
+    for (const link of Object.values(w.links).flat()) {
+      const line = XZVoices.say(w.word, link);
+      assert.ok(line && line.length <= 16 && !/[。“”]/.test(line), `${w.word} ${link} ${line}`);
+      assert.ok(!seen.has(line), line);
+      seen.add(line);
+    }
+  }
 });

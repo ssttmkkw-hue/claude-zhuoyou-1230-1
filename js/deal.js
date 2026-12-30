@@ -14,22 +14,27 @@
   const shuffled = (list, ...key) => list.map(item => ({ item, at: chance(...key, JSON.stringify(item)) }))
     .sort((a, b) => a.at - b.at).map(x => x.item);
 
-  /* 种子写成“2-数字”的用第二册，其余都用第一册，这样以前发出去的链接题目不变 */
-  const bookOf = seed => /^2-\d+$/.test(seed) ? 1 : 0;
-  /* 一册题库的指纹。题库改过之后变化，旧存档作废；另一册的改动不影响它。 */
+  /* 种子写成“2-数字”的用第二册，“3-数字”的用第三册，其余都用第一册，这样以前发出去的链接题目不变 */
+  const bookOf = seed => Number(/^([23])-\d+$/.exec(seed)?.[1] || 1) - 1;
+  /* 记住最近几局：再多一局，词就必然重样 */
+  const RECALL = root.XZWords.length / 4 - 1;
+  /* 一册题库的指纹。题库改过之后变化，旧存档作废；别的册的改动不影响它。 */
   function stampOf(seed, tag) {
     const { words, cards, routes } = root.XZBooks[bookOf(seed)];
     return chance(JSON.stringify([tag, words, Object.fromEntries(cards.map(c => [c, root.XZFeatures[c]])), routes]));
   }
 
-  /* 新开一局的种子：换到另一册，再尽量避开最近五局用过的词。
+  /* 新开一局的种子：各册轮流，用最久没玩过的一册，一样久就用上一局的下一册，头一局用第二册；再尽量避开最近几局用过的词。
      recent 从新到旧，每项 { seed, words }；roll 给出随机数字；wordsOf 说出某个种子的四个词。 */
   function fresh(recent, roll, wordsOf) {
-    const second = !recent.length || bookOf(recent[0].seed) === 0;
-    const used = recent.slice(0, 5).flatMap(r => r.words);
+    const played = recent.map(r => bookOf(r.seed));
+    const ago = book => played.includes(book) ? played.indexOf(book) : Infinity;
+    const all = root.XZBooks.length;
+    const book = root.XZBooks.map((_, i) => ((played[0] ?? 0) + 1 + i) % all).reduce((a, b) => ago(b) > ago(a) ? b : a);
+    const used = recent.slice(0, RECALL).flatMap(r => r.words);
     let best = null, least = Infinity;
     for (let i = 0; i < 60 && least > 0; i++) {
-      const seed = `${second ? '2-' : ''}${roll()}`;
+      const seed = `${book ? `${book + 1}-` : ''}${roll()}`;
       const n = wordsOf(seed).filter(w => used.includes(w)).length;
       if (n < least) [best, least] = [seed, n];
     }
@@ -52,5 +57,5 @@
     throw new Error('没有合格的路线');
   }
 
-  root.XZDeal = { plan, suits, rivalsFor, chance, bookOf, stampOf, fresh };
+  root.XZDeal = { plan, suits, rivalsFor, chance, bookOf, stampOf, fresh, RECALL };
 })(globalThis);

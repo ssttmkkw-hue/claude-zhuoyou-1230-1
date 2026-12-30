@@ -98,3 +98,30 @@ test('存档改坏就作废；两种玩法的存档互不误认', () => {
   assert.equal(XZGame.unpack(text), null);
   assert.equal(P.unpack(XZGame.pack(XZGame.create({ id: 'x', seed: 5 }))), null);
 });
+
+test('乱选的机会：逐种列举一轮的结果，与 odds 一致；称号分数线各有依据', () => {
+  /* 甲固定选前四张押第一张，乙的 126×4 种选法逐一数过，四轮卷积 */
+  const one = Array(7).fill(0);
+  for (let m = 0; m < 512; m++) {
+    const b = [...Array(9).keys()].filter(i => m >> i & 1);
+    if (b.length !== 4) continue;
+    for (const bet of b) one[b.filter(i => i < 4).length + (bet < 4) + b.includes(0)] += 1 / 504;
+  }
+  let all = [1];
+  for (let r = 0; r < 4; r++) {
+    const next = Array(all.length + 6).fill(0);
+    all.forEach((p, i) => one.forEach((q, j) => { next[i + j] += p * q; }));
+    all = next;
+  }
+  for (let n = 0; n <= P.MOST; n++) assert.ok(Math.abs(P.odds(n) - all.slice(n).reduce((a, b) => a + b, 0)) < 1e-9, `${n} 分`);
+  assert.ok(Math.abs(all.reduce((s, p, n) => s + p * n, 0) - P.LUCK) < 1e-9, '均值');
+  assert.ok(P.odds(12) < .4 && P.odds(15) < .1 && P.odds(19) < .002);
+  assert.deepEqual([0, 8, 9, 11, 12, 14, 15, 18, 19, 24].map(P.title), ['两双眼睛', '两双眼睛', '有同有异', '有同有异', '渐渐合拍', '渐渐合拍', '常常想到一处', '常常想到一处', '心照不宣', '心照不宣']);
+});
+
+test('替身两两组队：看法越相近分越高，几乎没有杂念的多半心照不宣', () => {
+  const { TEAMS, measure } = require('../tools/pairs.js');
+  const [luck, , , rough, close, same] = Object.keys(TEAMS).map(name => measure(name, 60));
+  assert.ok(luck.mean < rough.mean && rough.mean < close.mean && close.mean < same.mean, [luck, rough, close, same].map(m => m.mean).join());
+  assert.ok(same.sums.filter(s => s >= 19).length > same.sums.length * .8);
+});

@@ -61,7 +61,7 @@
     return null;
   }
 
-  function pointCard(round, seat, card, seq) {
+  function pointCard(round, seat, card, seq, from = seat + 1) {
     const reason = pointProblem(round, seat, card, seq);
     if (reason) return refuse(round, reason);
     const who = seatList.filter(s => round.picks[s].includes(card));
@@ -76,9 +76,9 @@
       seq: round.seq + 1,
       passed: []
     };
-    /* 从下家起最多看四席，跳过坠落的和没图可指的 */
-    for (let i = 1; i <= SEATS; i++) {
-      const s = (seat + i) % SEATS;
+    /* 从 from（平时是下家）起最多看四席，跳过坠落的和没图可指的 */
+    for (let i = 0; i < SEATS; i++) {
+      const s = (from + i) % SEATS;
       if (next.fallen[s]) continue;
       if (remaining(next, s).length) return accept({ ...next, turn: s });
       next.passed = [...next.passed, s];

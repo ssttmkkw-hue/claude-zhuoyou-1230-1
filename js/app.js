@@ -20,11 +20,13 @@
   const linkSeed = query.get('seed') || '';
   const linkLevel = Object.hasOwn(XZAI.LEVELS, query.get('level') || '') ? query.get('level') : '';
   const linkPair = !!linkSeed && query.get('mode') === 'pair';
-  const link = farLetter ? `far:${farCode}` : linkPair ? `${linkSeed}&pair` : linkLevel ? `${linkSeed}&${linkLevel}` : linkSeed;   // 存档用它认出是不是同一个链接
+  const linkRush = !!linkSeed && !linkPair && query.get('rush') === '1';
+  const link = farLetter ? `far:${farCode}` : linkPair ? `${linkSeed}&pair` : `${linkSeed}${linkLevel && `&${linkLevel}`}${linkRush ? '&rush' : ''}`;   // 存档用它认出是不是同一个链接
   let linkUsed = false;     // 链接里的那局只开一次，之后首页发新题
   let game = null;          // 整局状态，只经 G.act 改变
   let page = 'home';        // home 首页；table 牌桌；result 本轮结算、总榜或寄出邀请
   let veiled = true;        // 双人局：还没有人确认接手，不渲染任何人的暗选
+  let rushing = false;      // 正在挑抢先要指的图，对手先停下
   let aim = null;           // 轮到自己时已点中、还没确认的图
   let notice = null;        // 临时提示，下一次有效动作后消失
   let aimedAt = 0;
@@ -107,6 +109,7 @@
     game = result.game;
     notice = null;
     aim = null;
+    rushing = false;
     /* 换了行动者或阶段就收起暗选，等下一位确认。同一个人接着指则不必再交接。 */
     if (action.type !== 'toggle' && (G.actor(game) !== before || G.stage(game) !== at)) veiled = true;
     if (G.stage(game) === 'final') file();
@@ -161,6 +164,11 @@
     render();
   }
 
+  /* 试玩规则“抢先一次”，默认关 */
+  let rush = false;
+  try { rush = localStorage.getItem('xinzhao-rush') === '1'; } catch { /* 用默认 */ }
+  if (linkSeed && !farCode) rush = linkRush;
+
   /* 两个开关：对手自动揭图、声音，默认都开 */
   const prefs = { auto: true, sound: true };
   for (const k in prefs) try { prefs[k] = localStorage.getItem(`xinzhao-${k}`) !== '0'; } catch { /* 用默认 */ }
@@ -192,9 +200,9 @@
     linkUsed = true;
     begin('pair', farLetter.seed, 'normal', { me: replying() || sent.includes(farCode) ? 1 : 0, code: farCode });
   }
-  const deal = (mode, seed, atLevel, far) => (mode === 'pair' ? XZPair : G).create({ id: Date.now().toString(36), seed, mode, level: atLevel, far });
-  function begin(mode, seed, atLevel, far) {
-    game = deal(mode, seed, atLevel, far);
+  const deal = (mode, seed, atLevel, far, rush) => (mode === 'pair' ? XZPair : G).create({ id: Date.now().toString(36), seed, mode, level: atLevel, far, rush });
+  function begin(mode, seed, atLevel, far, withRush = rush) {
+    game = deal(mode, seed, atLevel, far, withRush);
     remember();
     enter();
     save(true);
@@ -204,11 +212,12 @@
     page = 'table';
     veiled = true;
     aim = notice = null;
+    rushing = false;
     $('grid').innerHTML = '';
     settle();
   }
   const roll = () => String(crypto.getRandomValues(new Uint32Array(1))[0]);
-  /* 记住最近五局的种子和词，新开的局换一册图，词也尽量不同。存不下时只在本页有效。 */
+  /* 记住最近几局的种子和词，新开的局换一册图，词也尽量不同。存不下时只在本页有效。 */
   const RECENT_KEY = 'xinzhao-recent';
   let recent = [];
   try {
@@ -216,7 +225,7 @@
     if (Array.isArray(old) && old.every(r => typeof r?.seed === 'string' && Array.isArray(r.words))) recent = old;
   } catch { /* 从空的开始 */ }
   function remember() {
-    recent = [{ seed: game.seed, words: game.topics.map(t => t.word) }, ...recent.filter(r => r.seed !== game.seed)].slice(0, 5);
+    recent = [{ seed: game.seed, words: game.topics.map(t => t.word) }, ...recent.filter(r => r.seed !== game.seed)].slice(0, XZDeal.RECALL);
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* 只在本页有效 */ }
   }
   const freshSeed = (mode, atLevel) => XZDeal.fresh(recent, roll, seed => deal(mode, seed, atLevel).topics.map(t => t.word));
@@ -264,21 +273,40 @@
     renderSide(at);
     pace();
   }
-  /* 自动揭图：轮到对手时停一会儿再走一步。开着面板、切到后台、示范局都不走；点按钮可以不等。 */
+  /* 自动揭图：轮到对手时停一会儿再走一步，按钮底边的细条是倒计时。开着面板、切到后台、示范局都不走；
+     手指按在底部按钮上时也停住，免得按下去的一刻按钮换了；点按钮可以不等。 */
   const PACE_MS = 1800, FLIP_MS = 1100;
   let paceTimer = 0;
   function pace() {
     clearTimeout(paceTimer);
-    const ready = () => prefs.auto && page === 'table' && !game.demo && !document.hidden && !document.querySelector('dialog[open]')
+    $('action').classList.remove('pacing');
+    const ready = () => prefs.auto && !pressing && !rushing && page === 'table' && !game.demo && !document.hidden && !document.querySelector('dialog[open]')
       && G.stage(game) === 'reveal' && (pair() ? now().shown > 0 : !G.isHuman(game, G.actor(game)));
     if (!ready()) return;
-    const { id, seq } = game;
+    const { id, seq } = game, wait = pair() ? FLIP_MS : PACE_MS;
+    $('action').style.setProperty('--pace', `${wait}ms`);
+    void $('action').offsetWidth;   // 让倒计时从头走
+    $('action').classList.add('pacing');
     paceTimer = setTimeout(() => {
-      if (!ready() || game.id !== id || !act({ type: pair() ? 'flip' : 'ai' }, seq).ok) return;
+      if (!ready() || game.id !== id) return;
+      const watching = G.canSkip(game), before = labels();
+      if (!act({ type: pair() ? 'flip' : 'ai' }, seq).ok) return;
       render();
-      settle();
-    }, pair() ? FLIP_MS : PACE_MS);
+      /* 按钮没变，或只剩旁观、点哪个都是往结算走，就不必丢弃触点 */
+      if (!watching && labels() !== before) settle();
+    }, wait);
   }
+  let pressing = false;
+  const labels = () => ['action', 'second'].map(id => $(id).hidden || $(id).textContent).join('|');
+  document.querySelector('footer').addEventListener('pointerdown', () => {
+    pressing = true;
+    clearTimeout(paceTimer);
+  });
+  for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => {
+    if (!pressing) return;
+    pressing = false;
+    if (game) setTimeout(pace);
+  });
 
   /* 三种短音：得星上行，坠落下行。浏览器不支持就静音。 */
   let audio = null;
@@ -324,8 +352,18 @@
     });
   }
 
+  /* 揭开的一刻，选了这张的人在图上靠到一起。只是装饰，读屏不念。 */
+  function burst(card, who, text) {
+    document.querySelector('.burst')?.remove();
+    if (!text || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const cell = $('grid').children[nth(card) - 1];
+    cell.insertAdjacentHTML('beforeend', `<span class="burst" aria-hidden="true"><span>${who.map(badge).join('')}</span><b>${text}</b></span>`);
+    const it = cell.lastElementChild;
+    it.addEventListener('animationend', e => { if (e.target === it) it.remove(); });
+  }
+
   const STAKES = {
-    duel: '两人选中各 3 星，三人以上各 2 星。<br>只有自己选就坠落；选得最多的人坠落还要扣星。',
+    duel: '两人选中各 3 星，三人以上各 2 星。<br>只有自己选就坠落；张数唯一最多者坠落再扣星。',
     pair: `各选 ${XZPair.PICKS} 张，再押一张最有把握的。<br>两人都选的图得 1 分，押中一次多 1 分。`
   };
   const rules = list => list.map(t => `<li>${t}</li>`).join('');
@@ -333,7 +371,7 @@
     duel: rules([
       '每轮从九张图里秘密勾选 1–6 张，锁定后四席轮流指图。',
       '正好两人选中，各得 3 星；三人以上，各得 2 星。只有自己选了，就坠落，本轮不再指图也不再得星。',
-      '独自选得最多的人在黑暗里。坠落后，每张得过星的图扣 1 星。',
+      '锁定时，选图张数唯一最多的一席在黑暗里；几席并列最多就没有。这一席坠落后，每张得过星的图扣 1 星。',
       '四轮净得星相加，同分同名次。']),
     pair: rules([
       `每轮两人各自秘密选 ${XZPair.PICKS} 张图，再从里面押一张最有把握的。`,
@@ -343,7 +381,8 @@
   };
 
   RULES.far = RULES.pair + '<li>你们不在一处，先选好的人把链接发给另一位，另一位选完再把结果发回来。</li>';
-  const ruleList = () => far() ? RULES.far : pair() ? RULES.pair : RULES.duel;
+  const RUSH_RULE = '<li>试玩规则：每局有一次，可以在轮到对手时抢先指一张自己的图。指完由那名对手接着走。</li>';
+  const ruleList = () => far() ? RULES.far : pair() ? RULES.pair : RULES.duel + (game?.rush ? RUSH_RULE : '');
 
   /* 宽屏右栏：选图时放规则，揭图时放记录，都是公开信息。窄屏不显示。 */
   function renderSide(at) {
@@ -359,25 +398,28 @@
   const hint = text => { $('hint').dataset.text = text; };
 
   function renderHome() {
-    $('homeArt').innerHTML = ['p03', 'p37', 'p70'].map(XZArt).join('');
+    $('homeArt').innerHTML = ['p78', 'p37', 'p99'].map(XZArt).join('');
     $('noSave').hidden = canSave;
     for (const b of $('levels').children) b.setAttribute('aria-pressed', b.dataset.level === level);
     $('levelNote').textContent = XZAI.LEVELS[level].note;
     $('albumOpen').textContent = `我的图鉴 ${collected()}`;
+    $('rushPref').textContent = `试玩规则：单人局可抢先一次，${rush ? '开' : '关'}`;
+    $('rushPref').setAttribute('aria-pressed', rush);
     const letter = !linkUsed && farLetter;
     const invited = !linkUsed && (!!farCode || !!linkSeed);
     /* 邀请页只讲默契的玩法，不提坠落和难度 */
-    $('levels').parentElement.hidden = $('pitch').hidden = $('demoOpen').hidden = !!letter;
+    $('levels').parentElement.hidden = $('pitch').hidden = $('demoOpen').hidden = $('rushPref').hidden = !!letter;
     $('invite').classList.toggle('soft', !letter);
     $('invite').hidden = !invited;
     $('about').hidden = invited;
     if (invited) $('invite').textContent = letter ? letterNote() : farCode
       ? '这个链接不完整，或者图库已经更新，打不开。请朋友重新发一次；也可以先玩别的。' : linkPair
       ? '这个链接带着一局两人默契的题。选“两人默契”，词和图都与发来的那局相同，看哪一对更合拍。'
-      : `这个链接带着一局题。选“${XZAI.LEVELS[linkLevel || 'normal'].name}”一个人玩，词、图和对手的勾选都与发来的那局相同。`;
+      : `这个链接带着一局题。选“${XZAI.LEVELS[linkLevel || 'normal'].name}”一个人玩，词、图和对手的勾选都与发来的那局相同${linkRush ? '，每人可以抢先一次' : ''}。`;
     const saved = game ? { game } : load();
     if (letter && saved && !ended(saved.game)) $('invite').textContent += '开始后，没玩完的上一局会被替换。';
     $('resume').hidden = !saved;
+    if (saved) $('about').hidden = true;   // 回来接着玩的人不必再看介绍，给小屏省出高度
     if (saved) {
       const g = saved.game;
       $('resume').textContent = g.far ? (G.stage(g) === 'sent' ? '再看寄出的邀请' : g.over ? '看上一局的图鉴' : `继续上一局（异地默契，第 ${g.rounds.length} 轮）`)
@@ -444,14 +486,20 @@
     revealed: '这张已经揭开了'
   };
 
+  /* 四席到此刻为止的总分和名次，按席位排。round 不给时只算前面几轮。 */
+  function running(round) {
+    const sums = SEATS.map(s => [...game.rounds.slice(0, -1).map(t => t.round), ...(round ? [round] : [])].reduce((n, r) => n + scores(r)[s].total, 0));
+    return sums.map(total => ({ total, rank: 1 + sums.filter(x => x > total).length }));
+  }
+
   function renderSeats(round) {
-    const last = round.ledger.at(-1);
+    const last = round.ledger.at(-1), sofar = game.demo || game.rounds.length < 2 ? null : running(round);
     $('seats').innerHTML = scores(round).map(({ seat: s, total }) => {
       const gain = last && last.gains[s];
       const status = round.fallen[s] ? '坠落' : `剩 ${remaining(round, s).length} 张`;
       return `<li class="seat${round.turn === s ? ' turn' : ''}${round.fallen[s] ? ' fallen' : ''}"${round.turn === s ? ' aria-current="true"' : ''}>
         <span class="who">${badge(s)}<b>${total}</b>${gain ? `<em>+${gain}</em>` : '<small>星</small>'}</span>
-        <span class="status">${round.dark === s ? '<u aria-hidden="true">☾</u><span class="sr">黑暗，</span> ' : ''}${status}</span></li>`;
+        <span class="status">${round.dark === s ? '<u aria-hidden="true">☾</u><span class="sr">黑暗，</span> ' : ''}${status}</span>${sofar ? `<span class="status tot">共 ${sofar[s].total}，第 ${sofar[s].rank}</span>` : ''}</li>`;
     }).join('');
   }
 
@@ -459,8 +507,8 @@
   function renderReveal() {
     const { round, topic } = now(), me = viewer(), mine = picksOf(me);
     const done = round.phase === 'done';
-    const human = !done && G.isHuman(game, round.turn);
-    const myTurn = human && me === round.turn;
+    const human = !done && (rushing || G.isHuman(game, round.turn));
+    const myTurn = human && (rushing || me === round.turn);
     const last = round.ledger.at(-1);
     /* 刚揭开的那张只播一次动画，重画同一局面时不重播 */
     const beat = `${game.id}.${game.rounds.length}.${round.ledger.length}`;
@@ -473,13 +521,15 @@
       const pick = cell.querySelector('.pick');
       const entry = round.ledger.find(e => e.card === id);
       pick.setAttribute('aria-pressed', mine.includes(id));
-      pick.setAttribute('aria-disabled', me === null || !!pointProblem(round, me, id));
+      pick.setAttribute('aria-disabled', me === null || !!pointProblem(turnFor(round), me, id));
       pick.setAttribute('aria-label', `第 ${i + 1} 张，${XZScenes[id].alt}` +
         (mine.includes(id) ? '，你选过' : '') + (entry ? `，已揭开，${names(entry.who)}选了` : '') + (aim === id ? '，准备指这张' : ''));
       cell.classList.toggle('open', !!entry);
       cell.classList.toggle('lone', !!entry && entry.fell);
       cell.classList.toggle('aim', aim === id);
       cell.classList.toggle('fresh', fresh && last.card === id);
+      cell.classList.toggle('two', !!entry && entry.who.length === 2);
+      cell.classList.toggle('many', !!entry && entry.who.length > 2);
       cell.classList.toggle('last', !!last && last.card === id && aim === null);
       cell.querySelector('.hits')?.remove();
       if (entry) pick.insertAdjacentHTML('beforeend',
@@ -487,22 +537,29 @@
     });
     if (fresh) {
       chime(last);
+      burst(last.card, last.who, last.fell ? '' : `+${last.who.length === 2 ? 3 : 2} 星`);
       flyStars(last.card, [...$('seats').children].filter((_, s) => last.gains[s]));
     }
     /* 双人局没人接手时不标暗选，未揭的图也就不压暗 */
     $('grid').classList.toggle('public', me === null);
-    hint(aim ? `准备指第 ${nth(aim)} 张，再点它一次或点下面的按钮` : narrate(round, myTurn));
+    hint(aim ? `准备${rushing ? '抢先' : ''}指第 ${nth(aim)} 张，再点它一次或点下面的按钮` : rushing ? `抢在${seatName(round.turn)}前面，点一张自己选的图` : narrate(round, myTurn));
     if (G.canSkip(game)) button('second', '跳到结算');
+    else if (rushing) button('second', '不抢了');
+    else if (G.canRush(game)) button('second', '抢先一次');
     button('action', done ? '看结算' : !human ? `看${seatName(round.turn)}指图`
       : !myTurn ? `我是${seatName(round.turn)}，看我的图`
-      : aim ? `指第 ${nth(aim)} 张` : '点一张你选过的图', myTurn && !aim);
+      : aim ? `${rushing ? '抢先' : ''}指第 ${nth(aim)} 张` : '点一张你选过的图', myTurn && !aim);
   }
+
+  /* 抢先时，判断能不能指这张要当作轮到自己 */
+  const turnFor = round => rushing ? { ...round, turn: 0 } : round;
 
   function narrate(round, myTurn) {
     const last = round.ledger.at(-1);
     const again = !!last && last.seat === round.turn;
     if (duo() && myTurn && !again) return `${seatName(round.turn)}，点一张自己选的图`;
-    const parts = last ? [describe(last)] : [];
+    const joined = last && !duo() && last.seat !== 0 && last.gains[0];   // 自己选的图被对手揭开，也要说一声
+    const parts = last ? [(joined ? '想到一处！' : '') + describe(last)] : [];
     if (round.phase === 'done') parts.push('没有人能再指图了');
     else {
       if (round.passed.length) parts.push(`${names(round.passed)}没有图可指，跳过`);
@@ -521,7 +578,7 @@
     return `${head}，${names(entry.who)}都选了，各得 ${star} 星` + (out.length ? `（${names(out)}已坠落，不得星）` : '');
   }
 
-  const VOICE = { 物件: '先看到', 情绪: '感到', 构图: '留意到' };
+  const VOICE = { 物件: '看到', 情绪: '感到', 构图: '留意到' };
   /* 揭开后才调用：对手各自看到了什么。只有一人选时，再说说别人为什么没选。 */
   function reasons(card, who, fell, table = now()) {
     const word = table.topic.word;
@@ -531,9 +588,10 @@
       const saw = list => `${seatName(s)}${VOICE[group]}${list.join('、')}`;
       if (who.includes(s)) {
         if (XZAI.quirky(word, card, s, table.round.picks[s], game.level)) return `${seatName(s)}一见${XZAI.SOFT[s].name}就心软，明知和“${word}”不太像也选了`;
-        if (found.length) return `${saw(found)}，就选了`;
+        const felt = list => `觉得${XZVoices.say(word, list[0])}（${list.join('、')}）`;
+        if (found.length) return `${seatName(s)}${felt(found)}`;
         const other = XZAI.whyPicked(word, card, s);
-        return other.length ? `${seatName(s)}不靠${group}，而是想到${other.join('、')}` : `${seatName(s)}没有把握，挑了最接近的`;
+        return other.length ? `${seatName(s)}这次没看${group}，${felt(other)}` : `${seatName(s)}没有把握，挑了最接近的`;
       }
       if (!found.length) return `${saw(seen)}，没联想到“${word}”`;
       return XZAI.nearMiss(word, card, s, game.level) ? `${saw(found)}，也动心，但有更想选的` : `${saw(found)}，觉得有点像，没敢选`;
@@ -589,6 +647,41 @@
     return `<li>${badge(s)}<span>${seatName(s)}先看${XZAI.favours(s)}，偶尔为${XZAI.SOFT[s].name}心软<small>${n ? `这局有 ${n} 张就是这样多选的` : '这局没有因此多选'}</small></span></li>`;
   }).join('');
 
+  /* 这轮最难得的共鸣：优先只有两人想到的，再挑大家平均最不容易想到的一张 */
+  function finest({ round, topic }) {
+    const mine = G.humans(game);
+    const hits = round.ledger.filter(e => mine.some(h => e.gains[h]));
+    if (!hits.length) return `<p class="finest none">这轮你${duo() ? '们' : ''}选的图没有得星。看看别人都想到了什么。</p>`;
+    const best = hits.sort((a, b) => a.who.length - b.who.length || XZAI.common(topic.word, a.card) - XZAI.common(topic.word, b.card))[0];
+    const two = best.who.length === 2, n = round.picks[0].length;
+    const met = round.picks[0].filter(c => round.picks.some((p, s) => s && p.includes(c))).length;
+    const all = duo() ? '' : `<small>你选的 ${n} 张，${met === n ? '张张都有人想到' : `有 ${met} 张别人也选了`}</small>`;
+    return `<div class="finest">${XZArt(best.card)}<p>${two ? '最难得的共鸣' : '想到一处'}<b>${best.who.map(badge).join('')} +${two ? 3 : 2} 星</b>第 ${nth(best.card)} 张${two ? '，没有第三个人选' : ''}${all}</p></div>`;
+  }
+
+  /* 总分和名次变化，从第二轮起显示 */
+  function ladder() {
+    if (game.rounds.length < 2) return '';
+    const was = running(null), is = running(now().round);
+    const rows = SEATS.slice().sort((a, b) => is[a].rank - is[b].rank || a - b).map(s => {
+      const up = was[s].rank - is[s].rank;
+      return `<li>${badge(s)}<span>${seatName(s)}</span><b>${is[s].total}</b><small>第 ${is[s].rank}${up ? `，${up > 0 ? '升' : '降'} ${Math.abs(up)}` : ''}</small></li>`;
+    }).join('');
+    return `<h2>前 ${game.rounds.length} 轮总分</h2><ol class="ladder">${rows}</ol>`;
+  }
+
+  /* 对手的理由默认收起，点一下全部展开，之后几轮也记得 */
+  let whys = false;
+  const logHead = tag => `<div class="loghead"><${tag}>逐图得星</${tag}><button type="button" class="quiet" data-why aria-expanded="${whys}">${whys ? '收起理由' : '看对手怎么想'}</button></div>`;
+  function showWhys(on) {
+    whys = on;
+    $('result').classList.toggle('whys', whys);
+    for (const b of $('result').querySelectorAll('[data-why]')) {
+      b.setAttribute('aria-expanded', whys);
+      b.textContent = whys ? '收起理由' : '看对手怎么想';
+    }
+  }
+
   function renderResult(at) {
     const key = `${game.id}.${game.seq}`;
     const sums = G.totals(game);
@@ -607,15 +700,15 @@
         game.rounds.map((table, i) => {
           const { rows, log } = roundReport(table);
           const mine = G.humans(game).map(h => `${seatName(h)} ${scores(table.round)[h].total} 星`).join('，');
-          return `<details><summary>第 ${i + 1} 轮 <b>${table.topic.word}</b> ${mine}</summary><ol class="board">${rows}</ol><h3>逐图得星</h3><ol class="log">${log}</ol></details>`;
+          return `<details><summary>第 ${i + 1} 轮 <b>${table.topic.word}</b> ${mine}</summary><ol class="board">${rows}</ol>${logHead('h3')}<ol class="log">${log}</ol></details>`;
         }).join('') + '<p class="note">“同题重玩”的词、图和机器对手的勾选都与这局相同。</p>' +
         (duo() ? '' : '<div class="share"><p>发给朋友玩同一局，比比谁得星多。</p><button type="button" id="share">复制这局的链接</button><input id="shareUrl" readonly aria-label="这局的链接" hidden></div>');
     } else {
       const { rows, log } = roundReport(now());
-      const sofar = game.rounds.length > 1 ? `<p class="sofar">前 ${game.rounds.length} 轮合计：${sums.map(r => `${seatName(r.seat)} ${r.total}`).join('，')}</p>` : '';
-      $('result').innerHTML = `<ol class="board">${rows}</ol>${sofar}<h2>逐图得星</h2><ol class="log">${log}</ol>
+      $('result').innerHTML = `${finest(now())}<ol class="board">${rows}</ol>${ladder()}${logHead('h2')}<ol class="log">${log}</ol>
         <p class="note">机器对手先在图里找和提示词有关的东西，把握够了才选。情绪是预先标注的，和你的感受不同很正常。</p>`;
     }
+    $('result').classList.toggle('whys', whys);
     $('result').scrollTop = 0;
   }
 
@@ -696,6 +789,13 @@
       (lone.length ? `<h2>各有所见</h2>${live ? `<p class="soft">${far() ? '可以收下一张作纪念，不计分，只留在你这边。' : '聊一聊，可以一起收下一张。只作纪念，不计分。'}</p>` : ''}<ol class="log">${rest}</ol>` : '');
   }
 
+  /* 让分数有个参照：两个人都闭着眼选会得多少 */
+  function luckLine(sum) {
+    const mean = Math.round(XZPair.LUCK), of = XZPair.odds(sum) * 100;
+    const base = `两人都闭着眼选，平均约 ${mean} 分`;
+    return sum <= mean ? `${base}。` : `${base}；能到 ${sum} 分的，一百对里${of < 1 ? '不到一对' : `约 ${Math.round(of)} 对`}。`;
+  }
+
   function renderPairResult(at) {
     const table = now(), box = $('result');
     const key = `${game.id}.${game.rounds.length}.${at}`, again = box.dataset.key === key, top = box.scrollTop;
@@ -715,7 +815,7 @@
       }).join('');
       const found = game.rounds.flatMap(t => XZPair.pages(t).filter(x => x.points));
       const hit = found.reduce((n, x) => n + x.bets.length, 0);
-      box.innerHTML = `<div class="crest"><b>${XZPair.title(sum)}</b><p>${found.length} 张想到一处，八次押图中了 ${hit} 次。</p><p class="soft">两人都闭着眼选，平均约 ${Math.round(XZPair.LUCK)} 分。</p>${filedLine()}</div>${reply ? farShare('朋友还没看到结果。把链接发回去，对方点开就能看。') : ''}${album}
+      box.innerHTML = `<div class="crest"><b>${XZPair.title(sum)}</b><p>${found.length} 张想到一处，八次押图中了 ${hit} 次。</p><p class="soft">${luckLine(sum)}</p>${filedLine()}</div>${reply ? farShare('朋友还没看到结果。把链接发回去，对方点开就能看。') : ''}${album}
         <h2>逐轮回看</h2>${game.rounds.map((t, i) => `<details><summary>第 ${i + 1} 轮 <b>${t.topic.word}</b> ${XZPair.points(t)} 分</summary>${pairReport(t)}</details>`).join('')}
         ${far() ? '' : '<div class="share"><p>发给另一对朋友，看谁更合拍。</p><button type="button" id="share">复制这局的链接</button><input id="shareUrl" readonly aria-label="这局的链接" hidden></div>'}`;
     } else {
@@ -896,16 +996,16 @@
     if (game.demo) return demoOnly();
     const { round } = now(), me = viewer();
     if (round.phase === 'done') return;
-    if (round.turn !== me) {
+    if (round.turn !== me && !rushing) {
       say(waiting() ? `先交给${seatName(round.turn)}，由${seatName(round.turn)}点下面的按钮` : `现在轮到${seatName(round.turn)}，点下面的按钮继续`, true);
       return render();
     }
-    const problem = pointProblem(round, me, card);
+    const problem = pointProblem(turnFor(round), me, card);
     if (problem) say(WHY[problem], true);
     else if (aim === card) {
       /* 再点一次等于按下确认；双击太快的不算 */
       if (performance.now() - aimedAt < SETTLE_MS) return;
-      act({ type: 'point', card });
+      act({ type: rushing ? 'rush' : 'point', card });
       render();
       return settle();
     } else {
@@ -929,7 +1029,7 @@
     const at = G.stage(game);
     if (at === 'sent') return sendLetter();
     if (at === 'final' && far()) return game.far.hands.length === 1 ? sendLetter() : beginFar();
-    if (at === 'final') return begin(game.mode, freshSeed(game.mode, game.level), game.level);
+    if (at === 'final') return begin(game.mode, freshSeed(game.mode, game.level), game.level, null, game.rush);
     if (page === 'result') {
       if (!act({ type: 'next' }, seq).ok) return;
       page = G.stage(game) === 'final' ? 'result' : 'table';
@@ -946,7 +1046,8 @@
     }
     if (at === 'pick') return askLock();
     if (pair()) act({ type: 'flip' }, seq);
-    else if (!G.isHuman(game, G.actor(game))) act({ type: 'ai' }, seq);
+    else if (rushing && aim) act({ type: 'rush', card: aim }, seq);
+    else if (!rushing && !G.isHuman(game, G.actor(game))) act({ type: 'ai' }, seq);
     else if (aim) act({ type: 'point', card: aim }, seq);
     else {
       say('先点一张你选过、还没揭开的图', true);
@@ -965,8 +1066,14 @@
     }
     if (game.demo) return demoNext(seq, true);
     if (G.stage(game) === 'sent' || (G.stage(game) === 'final' && far())) return game.far.hands.length === 1 ? beginFar() : goHome();
-    if (G.stage(game) === 'final') return begin(game.mode, game.seed, game.level);
-    if (act({ type: 'skip' }, seq).ok) showResult();
+    if (G.stage(game) === 'final') return begin(game.mode, game.seed, game.level, null, game.rush);
+    if (rushing || G.canRush(game)) {
+      rushing = !rushing;
+      aim = notice = null;
+      render();
+      return settle();
+    }
+    if (G.stage(game) === 'scored' || act({ type: 'skip' }, seq).ok) showResult();
   }
 
   function askLock() {
@@ -1008,8 +1115,8 @@
     $('sealedTally').innerHTML = SEATS.map(s =>
       `<li${round.dark === s ? ' class="dark"' : ''}>${badge(s)}<span>${seatName(s)}</span><b>${round.picks[s].length} 张</b></li>`).join('');
     $('sealedDark').textContent = round.dark === null
-      ? '最多的不止一人，这轮没有人在黑暗里。'
-      : `☾ ${seatName(round.dark)}选得最多，在黑暗里。`;
+      ? '张数最多的不止一席，这轮没有人在黑暗里。'
+      : `☾ ${seatName(round.dark)}选的张数最多，在黑暗里。`;
     open($('sealed'));
   }
 
@@ -1022,7 +1129,7 @@
     $('previewArt').innerHTML = XZArt(id);
     $('previewCaption').textContent = message || `${previewAt + 1} / ${topic.cards.length}　${entry ? describe(entry) : XZScenes[id].alt}`;
     if (entry && !game.demo) $('previewCaption').insertAdjacentHTML('beforeend', reasons(id, entry.who, entry.fell));
-    const problem = game.demo ? 'demo' : round && (me === null || pointProblem(round, me, id));
+    const problem = game.demo ? 'demo' : round && (me === null || pointProblem(turnFor(round), me, id));
     $('previewPick').textContent = round || game.demo
       ? (!problem ? '准备指这张' : entry ? '已揭开' : me === null ? '还没揭开' : picked ? '✓ 你选过' : '你没选这张')
       : picked ? '✓ 已选，点此取消' : '选这张';
@@ -1073,7 +1180,7 @@
     if (game.demo || $('previewPick').getAttribute('aria-disabled') === 'true') return;
     const { round, topic } = now(), card = topic.cards[previewAt];
     if (round) {
-      if (viewer() === null || pointProblem(round, viewer(), card)) return;
+      if (viewer() === null || pointProblem(turnFor(round), viewer(), card)) return;
       aimAt(card);
       $('preview').close();
       return;
@@ -1139,10 +1246,11 @@
       render();
       return $('result').querySelector(`[data-keep="${keep.dataset.keep}"]`).focus({ preventScroll: true });
     }
+    if (e.target.closest('[data-why]')) return showWhys(!whys);
     if (e.target.closest('[data-album]')) return openAlbum();
     if (e.target.id === 'farSend') return navigator.share({ text: farText() }).catch(() => { /* 取消了 */ });
     if (e.target.id !== 'share') return;
-    const url = `${location.href.split(/[?#]/)[0]}?seed=${encodeURIComponent(game.seed)}&${pair() ? 'mode=pair' : `level=${game.level}`}`;
+    const url = `${location.href.split(/[?#]/)[0]}?seed=${encodeURIComponent(game.seed)}&${pair() ? 'mode=pair' : `level=${game.level}${game.rush ? '&rush=1' : ''}`}`;
     try {
       await navigator.clipboard.writeText(url);
       e.target.textContent = '已复制，去粘贴给朋友';
@@ -1186,13 +1294,18 @@
       return settle();
     }
     $('menu').close();
-    begin(game.mode, game.seed, game.level, far() ? { me: 0 } : null);
+    begin(game.mode, game.seed, game.level, far() ? { me: 0 } : null, game.rush);
   });
   $('menuDemo').addEventListener('click', () => {
     $('menu').close();
     openDemo();
   });
   $('demoOpen').addEventListener('click', openDemo);
+  $('rushPref').addEventListener('click', () => {
+    rush = !rush;
+    try { localStorage.setItem('xinzhao-rush', rush ? '1' : '0'); } catch { /* 只在本页有效 */ }
+    render();
+  });
   $('menuHome').addEventListener('click', () => {
     $('menu').close();
     if (game.demo) return closeDemo();

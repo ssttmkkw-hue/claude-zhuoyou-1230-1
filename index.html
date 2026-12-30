@@ -27,7 +27,7 @@
       <div class="levelbox"><div class="levels" id="levels" role="group" aria-label="对手难度"></div><p class="soft" id="levelNote" role="status"></p></div>
       <p class="warnline" id="noSave" hidden>浏览器不让保存进度，本局无法续玩。请不要刷新页面。</p>
       <button type="button" id="resume" hidden></button>
-      <div class="links"><button type="button" class="quiet" id="demoOpen">第一次玩？看示范</button><button type="button" class="quiet" id="albumOpen"></button></div>
+      <div class="links"><button type="button" class="quiet" id="demoOpen">第一次玩？看示范</button><button type="button" class="quiet" id="albumOpen"></button><button type="button" class="quiet" id="rushPref"></button></div>
     </section>
     <section class="gate" id="gate" hidden></section>
     <div class="grid" id="grid" role="group" aria-label="九张图" hidden></div>
@@ -67,7 +67,7 @@
   <ul class="rules">
     <li>轮流指一张自己选的图。正好两人选中，各得 3 星；三人以上，各得 2 星。</li>
     <li>只有自己选了，就坠落：不能再指图，也不再得星。</li>
-    <li>独自选得最多的人在黑暗里，坠落后，每张得过星的图扣 1 星。</li>
+    <li>锁定时，选图张数唯一最多的一席在黑暗里；几席并列最多就没有。这一席坠落后，每张得过星的图扣 1 星。</li>
   </ul>
   <div class="row"><button type="button" class="primary" id="sealedGo">开始揭图</button></div>
 </dialog>
@@ -113,8 +113,10 @@
 <script src="js/rules.js"></script>
 <script src="js/scenes.js"></script>
 <script src="js/scenes2.js"></script>
+<script src="js/scenes3.js"></script>
 <script src="js/features.js"></script>
 <script src="js/data.js"></script>
+<script src="js/voices.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/deal.js"></script>
 <script src="js/game.js"></script>

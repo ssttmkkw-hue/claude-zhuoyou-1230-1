@@ -6,7 +6,23 @@
   const MOST = ROUNDS * (PICKS + 2);
   /* 两人都闭眼乱选时的平均分：每张图被两人都选中的机会是 (4/9)²，每次押中的机会是 4/9 */
   const LUCK = ROUNDS * (9 * (PICKS / 9) ** 2 + 2 * PICKS / 9);
-  const TITLES = [[19, '心照不宣'], [15, '常常想到一处'], [10, '有同有异'], [0, '两双眼睛']];
+  /* 两人都闭眼乱选时，恰好得 k 分的机会，逐种情形精确算出。
+     重合 n 张的机会按超几何分布；已知重合 n 张，每人押中的机会各是 n/4，互不影响。 */
+  const choose = (n, k) => { let r = 1; for (let i = 0; i < k; i++) r = r * (n - i) / (i + 1); return r; };
+  const ONE = Array(PICKS + 3).fill(0);
+  for (let n = 0; n <= PICKS; n++) for (const [hit, p] of [[0, (1 - n / PICKS) ** 2], [1, 2 * n / PICKS * (1 - n / PICKS)], [2, (n / PICKS) ** 2]]) {
+    ONE[n + hit] += choose(PICKS, n) * choose(9 - PICKS, PICKS - n) / choose(9, PICKS) * p;
+  }
+  let spread = [1];
+  for (let r = 0; r < ROUNDS; r++) {
+    const next = Array(spread.length + PICKS + 2).fill(0);
+    spread.forEach((p, i) => ONE.forEach((q, j) => { next[i + j] += p * q; }));
+    spread = next;
+  }
+  /* 乱选得到至少 n 分的机会 */
+  const odds = n => spread.slice(n).reduce((a, b) => a + b, 0);
+  /* 分数线参照 odds 与 tools/pairs.js：乱选的两人有 38% 到 12 分，8% 到 15 分，千分之一到 19 分 */
+  const TITLES = [[19, '心照不宣'], [15, '常常想到一处'], [12, '渐渐合拍'], [9, '有同有异'], [0, '两双眼睛']];
   const refuse = (game, reason) => ({ ok: false, reason, game });
 
   const current = game => game.rounds.at(-1);
@@ -187,5 +203,5 @@
     } catch { return null; }
   }
 
-  root.XZPair = { ROUNDS, PICKS, MOST, LUCK, create, act, stage, actor, humans, isHuman, current, canSkip, pages, open, points, total, title, hosting, letter, decode, pack, unpack };
+  root.XZPair = { ROUNDS, PICKS, MOST, LUCK, create, act, stage, actor, humans, isHuman, current, canSkip, pages, open, points, total, title, odds, TITLES, hosting, letter, decode, pack, unpack };
 })(globalThis);

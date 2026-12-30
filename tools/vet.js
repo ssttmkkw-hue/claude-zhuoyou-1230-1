@@ -82,6 +82,6 @@ if (require.main === module) {
       chosen.push(found.shift());
     }
     console.log(`// ${words.join(' ')}：第 ${book + 1} 册，候选 ${found.length + chosen.length} 条`);
-    for (const r of chosen) console.log(`    [${g}, '${r.map(c => c.map(id => id.slice(1)).join(' ')).join(' / ')}'],`);
+    for (const r of chosen) console.log(`    [${g}, '${r.map(c => c.map(id => Number(id.slice(1))).sort((a, b) => a - b).map(n => String(n).padStart(2, '0')).join(' ')).join(' / ')}'],`);
   }
 }
