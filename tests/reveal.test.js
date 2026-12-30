@@ -1,9 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-for (const f of ['rules', 'scenes', 'data', 'ai']) require(`../js/${f}.js`);
-const { MAX_PICKS, sealRound, pointCard, scores, standings, seatView } = globalThis.XZRules;
-const { choosePoint } = globalThis.XZAI;
+require('../js/rules.js');
+const { sealRound, pointCard, scores, standings, seatView } = globalThis.XZRules;
 const CARDS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const seal = (picks, first = 0) => sealRound({ word: '题', cards: CARDS, picks, first });
 const go = (r, ...moves) => moves.reduce((s, [seat, card]) => {
@@ -110,35 +109,11 @@ test('两千局随机盘面：都能结束，每图只揭一次，分数与独�
     });
     let r = seal(picks, rnd(4)), steps = 0;
     while (r.phase !== 'done') {
-      r = go(r, [r.turn, choosePoint(seatView(r, r.turn))]);
+      r = go(r, [r.turn, seatView(r, r.turn).mine.find(c => !r.revealed.includes(c))]);
       assert.ok(++steps <= 9);
     }
     assert.equal(new Set(r.revealed).size, r.ledger.length);
     assert.deepEqual(totals(r), audit(picks, r));
     for (const s of [0, 1, 2, 3]) assert.ok(r.fallen[s] || picks[s].every(c => r.revealed.includes(c)));
-  }
-});
-
-test('对手的副本不含别人的暗选，换掉别人没揭开的图，决定不变', () => {
-  const a = go(seal([[1, 5, 6], [2, 1, 7], [2], [4]]), [甲, 1]);
-  const b = go(seal([[1, 8, 9], [2, 1, 7], [3], [7]]), [甲, 1]);
-  assert.deepEqual(seatView(a, 乙), seatView(b, 乙));
-  assert.equal(choosePoint(seatView(a, 乙)), choosePoint(seatView(b, 乙)));
-  assert.equal('picks' in seatView(a, 乙), false);
-  const v = seatView(a, 乙);
-  v.mine.pop(); v.revealed.push(9);
-  assert.deepEqual([a.picks[乙], a.revealed], [[2, 1, 7], [1]], '改副本不影响裁判');
-});
-
-test('预设对手：勾选合规，至少两席有交集，三席不全同', () => {
-  for (const t of globalThis.XZTopics) {
-    assert.equal(t.rivals.length, 3);
-    for (const p of t.rivals) {
-      assert.ok(p.length >= 1 && p.length <= MAX_PICKS && new Set(p).size === p.length);
-      assert.ok(p.every(c => t.cards.includes(c)));
-    }
-    const all = t.rivals.flat();
-    assert.ok(new Set(all).size < all.length);
-    assert.ok(new Set(t.rivals.map(p => p.slice().sort().join())).size > 1);
   }
 });

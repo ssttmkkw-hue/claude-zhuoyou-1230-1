@@ -7,6 +7,9 @@
   const GUIDE = `挑出别人也会想到的图，1–${MAX_PICKS} 张`;
   const FULL = `最多 ${MAX_PICKS} 张，先取消一张再选`;
 
+  /* 网址带 ?seed=… 时用指定的种子，同一种子的题目和对手完全一样 */
+  const seed = new URLSearchParams(location.search).get('seed') || String(crypto.getRandomValues(new Uint32Array(1))[0]);
+  let topic = null;     // 当前题：词、九宫格、三名对手的勾选
   let roundNo = 0;      // 从 0 起，决定题目和首位指图的人
   let state;            // 选图阶段
   let round = null;     // 锁定后的四席局面
@@ -31,7 +34,6 @@
 
   const seatName = s => XZSeats[s].name;
   const badge = s => `<i class="badge s${s}">${XZSeats[s].mark}</i>`;
-  const topic = () => XZTopics[roundNo % XZTopics.length];
   const nth = card => state.cards.indexOf(card) + 1;
   const names = list => list.map(seatName).join('、');
 
@@ -39,7 +41,8 @@
     roundNo = index;
     round = null;
     aim = null;
-    state = createRound(topic());
+    topic = XZDeal.deal(seed, index, topic ? topic.cards : []);
+    state = createRound(topic);
     $('result').hidden = true;
     $('grid').hidden = false;
     $('word').textContent = state.word;
@@ -56,6 +59,7 @@
 
   function render() {
     $('seats').hidden = !round;
+    $('minds').hidden = !!round;
     document.body.classList.toggle('revealing', !!round);
     if (round) return renderRound();
     const n = state.picks.length;
@@ -120,6 +124,23 @@
     return `${head}，${names(entry.who)}都选了，各得 ${star} 星` + (out.length ? `（${names(out)}已坠落，不得星）` : '');
   }
 
+  /* 揭开后才调用：对手各自看到了什么。没人附和时，再说说别人为什么没选。 */
+  function reasons(card, who, fell) {
+    const word = state.word;
+    const lines = XZSeats.map((_, s) => s).filter(s => s !== ME && (fell || who.includes(s))).map(s => {
+      const { group, found, seen } = XZAI.outlook(word, card, s);
+      const head = `${seatName(s)}看${group}`;
+      if (who.includes(s)) {
+        if (found.length) return `${head}：${found.join('、')}${fell ? '，选了' : ''}`;
+        const other = XZAI.whyPicked(word, card, s);
+        return other.length ? `${head}没有收获，靠的是${other.join('、')}` : `${head}没有收获，只是挑了最接近的`;
+      }
+      if (!found.length) return `${head}：${seen.join('、')}，不搭题`;
+      return XZAI.score(word, card, s) > XZAI.BAR + XZAI.NOISE ? `${head}：${found.join('、')}，但有更想选的` : `${head}：只有${found.join('、')}，把握不够`;
+    });
+    return `<small>${fell ? '<b>误判在哪</b>' : ''}${lines.map(l => `<span>${l}</span>`).join('')}</small>`;
+  }
+
   function narrate() {
     const last = round.ledger.at(-1);
     const parts = last ? [describe(last)] : [];
@@ -135,7 +156,7 @@
   function seal() {
     round = sealRound({
       word: state.word, cards: state.cards,
-      picks: [state.picks, ...topic().rivals],
+      picks: [state.picks, ...topic.rivals],
       first: roundNo % XZSeats.length
     });
     $('sealedTally').innerHTML = XZSeats.map((seat, s) =>
@@ -189,11 +210,14 @@
       return `<li${r.seat === ME ? ' class="me"' : ''}><span class="rank">${r.rank}</span>${badge(r.seat)}
         <span class="sum"><b>${seatName(r.seat)}</b><small>${sum}${note}</small></span><span class="total">${r.total} 星</span></li>`;
     }).join('');
-    const log = round.ledger.map(e => `<li>${XZArt(e.card)}<span>${describe(e)}</span></li>`).join('');
+    const log = round.ledger.map(e => `<li${e.fell ? ' class="miss"' : ''}>${XZArt(e.card)}<span>${describe(e)}${reasons(e.card, e.who, e.fell)}</span></li>`).join('');
     const shut = state.cards.filter(c => !round.revealed.includes(c) && round.picks.some(p => p.includes(c)))
-      .map(c => `<li class="shut">${XZArt(c)}<span>第 ${nth(c)} 张没人揭开。${names([0, 1, 2, 3].filter(s => round.picks[s].includes(c)))}选过，不计星</span></li>`).join('');
+      .map(c => {
+        const who = [0, 1, 2, 3].filter(s => round.picks[s].includes(c));
+        return `<li class="shut">${XZArt(c)}<span>第 ${nth(c)} 张没人揭开。${names(who)}选过，不计星${reasons(c, who, false)}</span></li>`;
+      }).join('');
     $('result').innerHTML = `<ol class="board">${rows}</ol><h2>逐图得星</h2><ol class="log">${log}${shut}</ol>
-      <p class="note">试玩版：三名对手的选图是预设的，还不会自己联想。</p>`;
+      <p class="note">对手先在图里找和提示词有关的东西，把握够了才选。情绪是预先标注的，和你的感受不同很正常。</p>`;
     $('grid').hidden = true;
     $('result').hidden = false;
     $('result').scrollTop = 0;
@@ -214,9 +238,9 @@
     const id = state.cards[previewAt];
     const picked = state.picks.includes(id);
     const entry = round && round.ledger.find(e => e.card === id);
-    if (entry && !message) message = `${previewAt + 1} / ${state.cards.length}　${describe(entry)}`;
     $('previewArt').innerHTML = XZArt(id);
-    $('previewCaption').textContent = message || `${previewAt + 1} / ${state.cards.length}　${XZScenes[id].alt}`;
+    $('previewCaption').textContent = message || `${previewAt + 1} / ${state.cards.length}　${entry ? describe(entry) : XZScenes[id].alt}`;
+    if (entry) $('previewCaption').insertAdjacentHTML('beforeend', reasons(id, entry.who, entry.fell));
     const problem = round && pointProblem(round, ME, id);
     $('previewPick').textContent = round
       ? (!problem ? '准备指这张' : entry ? '已揭开' : picked ? '✓ 你选过' : '你没选这张')
@@ -298,6 +322,7 @@
   $('sealed').addEventListener('close', settle);
   $('confirm').addEventListener('close', settle);
 
+  $('minds').innerHTML = XZSeats.map((seat, s) => s === ME ? '' : `<span>${badge(s)}${seat.name}看${XZAI.favours(s)}</span>`).join('');
   start(0);
   settleUntil = 0;
 })();

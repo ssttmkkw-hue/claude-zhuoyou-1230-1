@@ -65,14 +65,15 @@ test.after(() => {
   server?.closeAllConnections();
 });
 
-async function openPage(width, height) {
+/* 种子 12：第一题“离开”，三名对手选了 1、6／1、6／1、6、9；第二题“秘密” */
+async function openPage(width, height, seed = 12) {
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const s = (m, p) => send(m, p, sessionId);
   for (const d of ['Page', 'Runtime', 'Log', 'Network']) await s(`${d}.enable`);
   await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
   await s('Emulation.setTouchEmulationEnabled', { enabled: true });
-  await s('Page.navigate', { url: origin + BASE });
+  await s('Page.navigate', { url: `${origin}${BASE}?seed=${seed}` });
   const js = async expression => {
     const r = await s('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
@@ -88,7 +89,7 @@ async function openPage(width, height) {
     s, js, tapAt, centre,
     tap: async sel => { await tapAt(...await centre(sel)); await sleep(30); },
     text: sel => js(`document.querySelector(${JSON.stringify(sel)}).textContent`),
-    picked: () => js('[...document.querySelectorAll(".pick[aria-pressed=true]")].map(b=>b.dataset.card).join()'),
+    picked: () => js('[...document.querySelectorAll(".pick[aria-pressed=true]")].map(b=>[...document.querySelectorAll(".pick")].indexOf(b)+1).join()'),
     isOpen: id => js(`document.getElementById("${id}").open`),
     settle: () => sleep(400),
     key: async (key, code = key, windowsVirtualKeyCode, text) => {
@@ -104,7 +105,7 @@ async function openPage(width, height) {
     close: () => send('Target.closeTarget', { targetId })
   };
 }
-const card = n => `[data-card="p0${n}"]`;
+const card = n => `.card:nth-child(${n}) .pick`;
 const zoom = n => `[data-zoom="${n - 1}"]`;
 
 /* 可见按钮：至少 44×44、在视口内、中心点没被别的东西盖住；页面没有横向滚动 */
@@ -118,6 +119,8 @@ const AUDIT = `(()=>{
     if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(name + ' 超出视口');
     if (!b.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2))) bad.push(name + ' 被遮挡');
   }
+  const m = document.querySelector('.minds'), box = m.getBoundingClientRect();
+  if (m.offsetWidth && (m.firstChild.getBoundingClientRect().left < box.left - .5 || m.lastChild.getBoundingClientRect().right > box.right + .5)) bad.push('偏好栏超出边距');
   const d = document.documentElement;
   for (const e of document.querySelectorAll('.seat')) if (e.getBoundingClientRect().right > innerWidth) bad.push('席位出屏');
   if (d.scrollWidth > innerWidth) bad.push('横向滚动');
@@ -126,7 +129,7 @@ const AUDIT = `(()=>{
 })()`;
 
 /* 文字没有被格子截掉，提示行没有撑开 */
-const FITS = `[...document.querySelectorAll('.seat, .who, .status, .hits, .hint, .board li, .log li')]
+const FITS = `[...document.querySelectorAll('.minds, .seat, .who, .status, .hits, .hint, .board li, .log li')]
   .filter(e => e.offsetWidth && (e.scrollWidth > e.clientWidth + 1 || (!e.matches('.who') && e.scrollHeight > e.clientHeight + 1))).map(e => e.className + e.textContent)`;
 const seatStars = p => p.js('[...document.querySelectorAll(".seat b")].map(b => Number(b.textContent))');
 
@@ -142,20 +145,20 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932], [390, 664]]) {
 
     for (let n = 1; n <= 6; n++) await p.tap(card(n));
     await p.tap(card(7));
-    assert.equal(await p.picked(), 'p01,p02,p03,p04,p05,p06');
+    assert.equal(await p.picked(), '1,2,3,4,5,6');
     assert.match(await p.text('#hint'), /最多 6 张/);
     await p.shot('2-full');
     await p.tap(card(2));
-    assert.equal(await p.picked(), 'p01,p03,p04,p05,p06');
+    assert.equal(await p.picked(), '1,3,4,5,6');
 
     await p.tap(zoom(7));
     assert.equal(await p.isOpen('preview'), true);
-    assert.equal(await p.picked(), 'p01,p03,p04,p05,p06', '放大不应改变勾选');
+    assert.equal(await p.picked(), '1,3,4,5,6', '放大不应改变勾选');
     await p.settle();
     assert.deepEqual(await p.js(AUDIT), []);
     await p.shot('3-preview');
     await p.tap('#previewPick');
-    assert.equal(await p.picked(), 'p01,p03,p04,p05,p06,p07');
+    assert.equal(await p.picked(), '1,3,4,5,6,7');
     await p.tap('#previewNext');
     await p.tap('#previewPick');
     assert.match(await p.text('#previewCaption'), /最多 6 张/);
@@ -189,7 +192,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932], [390, 664]]) {
     assert.match(await p.text('#hint'), /先点一张/);
     await p.tap(card(2));
     assert.match(await p.text('#hint'), /你没选这张/);
-    assert.equal(await p.picked(), 'p01,p03,p04,p05,p06', '锁定后不可改');
+    assert.equal(await p.picked(), '1,3,4,5,6', '锁定后不可改');
     await p.tap(card(3));
     await p.tap(card(1));
     assert.equal(await p.text('#action'), '指第 1 张', '确认前可改指别的图');
@@ -209,16 +212,16 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932], [390, 664]]) {
     let viaPreview = false;
     for (let i = 0; i < 12 && await p.text('#action') !== '看结算'; i++) {
       if (await p.text('#action') === '点一张你选过的图') {
-        const id = await p.js('document.querySelector(".pick[aria-disabled=false]").dataset.card');
-        if (viaPreview) await p.tap(card(id.slice(-1)));
+        const n = await p.js('[...document.querySelectorAll(".pick")].findIndex(b => b.getAttribute("aria-disabled") === "false") + 1');
+        if (viaPreview) await p.tap(card(n));
         else {
           viaPreview = true;
-          await p.tap(zoom(id.slice(-1)));
+          await p.tap(zoom(n));
           await p.settle();
           assert.equal(await p.text('#previewPick'), '准备指这张');
           await p.tap('#previewPick');
           await p.settle();
-          assert.equal(await p.text('#action'), `指第 ${Number(id.slice(-1))} 张`);
+          assert.equal(await p.text('#action'), `指第 ${n} 张`);
         }
       }
       await p.tap('#action');
@@ -236,10 +239,14 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932], [390, 664]]) {
     assert.match(await p.text('#hint'), /^你得 \d+ 星/);
     const board = await p.js('[...document.querySelectorAll(".board .total")].map(e=>parseInt(e.textContent))');
     assert.deepEqual(board, live.slice().sort((x, y) => y - x));
+    assert.equal(await p.js('document.querySelectorAll(".log small").length === document.querySelectorAll(".log li").length'), true, '每张图都有解释');
+    assert.match(await p.text('.log .miss small'), /误判.*阿陶看物件.*小满看情绪.*老顾看构图/);
     await p.shot('10-result');
+    await p.js('document.querySelector(".miss").scrollIntoView()');
+    await p.shot('10-reasons');
 
     await p.tap('#action');
-    assert.equal(await p.text('#word'), '离开');
+    assert.equal(await p.text('#word'), '秘密');
     assert.equal(await p.picked(), '');
     assert.equal(await p.js('document.querySelectorAll(".hits").length'), 0);
     await p.close();
@@ -263,14 +270,14 @@ test('连点不会穿透到新露出的按钮', async () => {
   await p.tapAt(...await p.centre('#previewPick'));
   await sleep(50);
   assert.equal(await p.isOpen('preview'), true);
-  assert.equal(await p.picked(), 'p05');
+  assert.equal(await p.picked(), '5');
   await p.settle();
   // 关闭按钮连点：第二下落在首页
   const closeAt = await p.centre('#previewClose');
   await p.tapAt(...closeAt); await p.tapAt(...closeAt);
   await sleep(50);
   assert.equal(await p.isOpen('preview'), false);
-  assert.equal(await p.picked(), 'p05');
+  assert.equal(await p.picked(), '5');
   await p.close();
 });
 
@@ -289,7 +296,7 @@ test('键盘：空格勾选，方向键翻图，Esc 关闭并还回焦点', asyn
   const p = await openPage(390, 844);
   await p.js(`document.querySelector('${card(1)}').focus()`);
   await p.key(' ', 'Space', 32, ' ');
-  assert.equal(await p.picked(), 'p01');
+  assert.equal(await p.picked(), '1');
   await p.key('Tab', 'Tab', 9);
   await p.key('Enter', 'Enter', 13, '\r');
   assert.equal(await p.isOpen('preview'), true);
@@ -306,7 +313,7 @@ test('自己坠落后旁观到底，下一轮由下家先指；连点不会替�
   await p.tap(card(2));
   await p.tap('#action'); await p.settle();
   await p.tap('#confirmLock'); await p.settle();
-  assert.match(await p.text('#sealedDark'), /小满选得最多/);
+  assert.match(await p.text('#sealedDark'), /老顾选得最多/);
   await p.tap('#sealedGo'); await p.settle();
   await p.tap(card(2));
   const at = await p.centre('#action');
@@ -334,6 +341,31 @@ test('自己坠落后旁观到底，下一轮由下家先指；连点不会替�
   await p.close();
 });
 
+test('揭开前不解释，揭开后大图里能看到依据；同种子再开完全一样', async () => {
+  const p = await openPage(320, 568);
+  const cards = '() => [...document.querySelectorAll(".pick")].map(b => b.dataset.card).join()';
+  const first = await p.js(`(${cards})()`);
+  assert.deepEqual(await p.js(FITS), []);
+  await p.tap(card(1));
+  await p.tap('#action'); await p.settle();
+  await p.tap('#confirmLock'); await p.settle();
+  await p.tap('#sealedGo'); await p.settle();
+  await p.tap(zoom(6)); await p.settle();
+  assert.doesNotMatch(await p.text('#previewCaption'), /看物件|看情绪|看构图|都选了/, '没揭开的图不能透露对手');
+  await p.tap('#previewClose'); await p.settle();
+  await p.tap(card(1));
+  await p.tap('#action'); await p.settle();
+  await p.tap(zoom(1)); await p.settle();
+  assert.match(await p.text('#previewCaption'), /各得 2 星.*阿陶看物件：/);
+  assert.deepEqual(await p.js(AUDIT), []);
+  await p.shot('13-why');
+  await p.close();
+  const q = await openPage(320, 568), other = await openPage(320, 568, 13);
+  assert.equal(await q.js(`(${cards})()`), first);
+  assert.notEqual(await other.js(`(${cards})()`), first);
+  await q.close(); await other.close();
+});
+
 test('加载后断网仍可走完一轮并开下一轮', async () => {
   const p = await openPage(390, 844);
   await p.s('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
@@ -342,8 +374,8 @@ test('加载后断网仍可走完一轮并开下一轮', async () => {
   await p.tap('#confirmLock'); await p.settle();
   await p.tap('#sealedGo'); await p.settle();
   await p.tap(card(4));
-  for (let i = 0; i < 14 && await p.text('#word') === '归途'; i++) { await p.tap('#action'); await p.settle(); }
-  assert.equal(await p.text('#word'), '离开');
+  for (let i = 0; i < 14 && await p.text('#word') === '离开'; i++) { await p.tap('#action'); await p.settle(); }
+  assert.equal(await p.text('#word'), '秘密');
   await p.close();
 });
 

@@ -132,7 +132,106 @@
       <path d="M54 58Q56 34 80 34Q104 34 106 58Q94 50 80 54Q66 50 54 58Z" fill="#fff"/>
       ${steps}
       <g fill="#fff"><circle cx="20" cy="24" r="3"/><circle cx="44" cy="44" r="2.4"/><circle cx="122" cy="28" r="3"/><circle cx="146" cy="52" r="2.4"/><circle cx="26" cy="82" r="2.6"/><circle cx="128" cy="96" r="3"/><circle cx="98" cy="16" r="2.2"/></g>
-      <path d="M124 170q-2-16 8-24q2 14-8 24zm0 0q8-10 18-10q-6 10-18 10z" fill="#3f8a57"/>` }
+      <path d="M124 170q-2-16 8-24q2 14-8 24zm0 0q8-10 18-10q-6 10-18 10z" fill="#3f8a57"/>` },
+
+    p10: { alt: '夜里的空站台，长椅上放着红帽子，列车尾灯在远处', art: `
+      <rect width="160" height="200" fill="#26304f"/>
+      <path d="M0 78L40 60L76 74L120 54L160 76V110H0Z" fill="#1a2240"/>
+      <path d="M88 84H106L160 200H34Z" fill="#3b4260"/>
+      <path d="M92 84L62 200M102 84L142 200" stroke="#a7b3cf" stroke-width="3"/>
+      <path d="M88 100h20M84 114h30M78 132h43M70 154h60M60 182h84" stroke="#6b5a55" stroke-width="5"/>
+      <rect x="84" y="56" width="26" height="30" rx="4" fill="#121830"/><rect x="90" y="61" width="14" height="9" fill="#56648f"/>
+      <circle cx="89" cy="79" r="3.6" fill="#ff5a4a"/><circle cx="105" cy="79" r="3.6" fill="#ff5a4a"/>
+      <path d="M0 98L82 90L50 200H0Z" fill="#7b86a3"/><path d="M82 90L50 200H42L78 90Z" fill="#e6d28a"/>
+      <path d="M22 20V104" stroke="#10162b" stroke-width="4"/><path d="M12 20H40L34 30H16Z" fill="#10162b"/>
+      <path d="M6 128H50V136H6ZM6 142H50V150H6Z" fill="#4a3630"/><path d="M4 156H54V163H4Z" fill="#634940"/><path d="M10 163V180M47 163V180" stroke="#2c1f1b" stroke-width="4"/>
+      <path d="M18 156q1-15 12-15t12 15z" fill="#e2453c"/><path d="M12 155h36v5H12z" fill="#b22f2a"/>` },
+
+    p11: { alt: '一把倒放的伞接满雨水，里面游着两条鱼', art: `
+      <rect width="160" height="200" fill="#6f9a96"/>
+      <path d="M0 158Q80 144 160 158V200H0Z" fill="#456d6a"/>
+      <path d="${rain}" transform="translate(-6 -14)" stroke="#d6ebe6" stroke-width="1.8" opacity=".75"/>
+      <path d="M80 104V46Q80 34 90 34T100 46" stroke="#5a3422" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M14 92Q24 164 80 168Q136 164 146 92Z" fill="#e8a33a"/>
+      <path d="M14 92Q24 164 80 168Q46 146 46 92ZM114 92Q114 146 80 168Q136 164 146 92Z" fill="#cf7f28"/>
+      <ellipse cx="80" cy="93" rx="66" ry="15" fill="#2b7c98"/><ellipse cx="80" cy="92" rx="66" ry="14" fill="none" stroke="#ffd58a" stroke-width="3"/>
+      <path d="M36 92q8-8 18-1l7-5v11l-7-4q-10 7-18-1z" fill="#ff6e52"/><path d="M124 94q-7-7-16-1l-6-4v10l6-4q9 6 16-1z" fill="#fff"/>
+      <ellipse cx="80" cy="174" rx="34" ry="5" fill="#345654"/><path d="M80 168v8" stroke="#5a3422" stroke-width="5"/>` },
+
+    p12: { alt: '木板钉住的窗，藤从缝里伸出来', art: `
+      <rect width="160" height="200" fill="#8d8a86"/>
+      <path d="M0 40H42M118 40H160M0 84H34M126 84H160M0 128H34M126 128H160M0 172H160M20 0V40M140 40V84M16 84V128M144 128V172M70 172V200" stroke="#75726e" stroke-width="3"/>
+      <rect x="30" y="26" width="100" height="128" fill="#5e5b58"/><rect x="38" y="34" width="84" height="112" fill="#121416"/>
+      <path d="M80 34V146M38 90H122" stroke="#3b3a3a" stroke-width="5"/>
+      <path d="M22 46L136 34L138 54L24 66Z" fill="#a08766"/><path d="M24 80L138 92L136 112L22 100Z" fill="#8a7154"/><path d="M22 124L138 112L139 131L24 144Z" fill="#a08766"/>
+      <g fill="#33302d"><circle cx="32" cy="56" r="2.4"/><circle cx="128" cy="44" r="2.4"/><circle cx="32" cy="90" r="2.4"/><circle cx="128" cy="102" r="2.4"/><circle cx="32" cy="134" r="2.4"/><circle cx="130" cy="122" r="2.4"/></g>
+      <rect x="22" y="152" width="116" height="10" fill="#6b6864"/>
+      <path d="M96 72Q110 78 104 96T116 128T104 166T112 194" stroke="#4d8a4a" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <g fill="#5fa65a"><path d="M106 84q14-10 20 0q-10 10-20 0z"/><path d="M110 116q-16-6-18 6q12 6 18-6z"/><path d="M112 146q16-8 20 4q-14 8-20-4z"/><path d="M106 172q-16-6-18 6q12 6 18-6z"/></g>` },
+
+    p13: { alt: '鸟笼里关着一弯月亮，笼门开着', art: `
+      <rect width="160" height="200" fill="#4a2f5e"/>
+      <path d="M0 160H160V200H0Z" fill="#331f45"/><circle cx="80" cy="98" r="70" fill="#5f3f77"/>
+      <path d="M80 0V24" stroke="#d9b36a" stroke-width="3"/><circle cx="80" cy="28" r="6" fill="none" stroke="#d9b36a" stroke-width="3"/>
+      <path d="M92 70A34 34 0 1 0 104 122A28 28 0 1 1 92 70Z" fill="#fff0b0"/>
+      <path d="M34 150V88Q34 36 80 36T126 88V150M34 90H126M50 150V60M66 150V40M80 150V36M94 150V40" stroke="#d9b36a" stroke-width="2.8" fill="none"/>
+      <rect x="28" y="148" width="104" height="12" rx="4" fill="#b98a3e"/>
+      <path d="M126 104L152 94V142L126 146ZM135 101V145M144 97V143" stroke="#d9b36a" stroke-width="2.8" fill="#4a2f5e"/>
+      <path d="M50 178q10-8 22-2q-10 8-22 2z" fill="#e9e0f2"/>
+      <g fill="#fff0b0"><circle cx="16" cy="30" r="1.8"/><circle cx="140" cy="24" r="2"/><circle cx="22" cy="118" r="1.6"/><circle cx="142" cy="66" r="1.6"/></g>` },
+
+    p14: { alt: '楼梯伸进云里，尽头是一扇开着的门，台阶下放着鞋', art: `
+      <rect width="160" height="200" fill="#8cc7e8"/>
+      <g fill="#fff"><circle cx="22" cy="74" r="18"/><circle cx="46" cy="80" r="15"/><circle cx="140" cy="66" r="20"/><circle cx="118" cy="78" r="14"/><rect x="4" y="78" width="56" height="17" rx="8"/><rect x="104" y="76" width="56" height="17" rx="8"/></g>
+      <path d="M70 82H98L128 200H24Z" fill="#e7795b"/>
+      <path d="M68 90H100M63 103H104M58 118H107M52 135H111M45 154H116M36 176H122" stroke="#a74936" stroke-width="5"/>
+      <rect x="62" y="22" width="44" height="64" fill="#fff"/><rect x="68" y="28" width="32" height="58" fill="#ffd84f"/>
+      <path d="M68 28L50 20V92L68 86Z" fill="#2f5f8f"/><circle cx="54" cy="58" r="2.6" fill="#ffd84f"/>
+      <g fill="#f3fafd"><circle cx="54" cy="96" r="10"/><circle cx="112" cy="96" r="11"/><circle cx="124" cy="100" r="8"/></g>
+      <path d="M58 182q10-4 20 0l4 8H54z" fill="#5b3a7a"/><path d="M84 178q10-4 20 0l3 8H81z" fill="#5b3a7a"/>` },
+
+    p15: { alt: '吊灯下的圆桌摆着热汤，近处的红凳空着', art: `
+      <rect width="160" height="200" fill="#7a3b2e"/>
+      <path d="M80 34L10 200H150Z" fill="#f3b557" opacity=".45"/>
+      <path d="M80 0V24" stroke="#2b1511" stroke-width="3"/><path d="M52 46Q56 22 80 22T108 46Z" fill="#f6d36a"/><ellipse cx="80" cy="46" rx="28" ry="5" fill="#fff6cf"/>
+      <path d="M14 78H40V146H14ZM120 78H146V146H120Z" fill="#4c2119"/><path d="M20 86H34V108H20ZM126 86H140V108H126Z" fill="#7a3b2e"/>
+      <ellipse cx="80" cy="128" rx="60" ry="24" fill="#f7e6c8"/><path d="M20 128Q20 156 80 156T140 128Q132 151 80 152T20 128Z" fill="#c99e6a"/>
+      <path d="M58 122H102Q100 140 80 140T58 122Z" fill="#2f6f73"/><ellipse cx="80" cy="122" rx="22" ry="6" fill="#ef8b3c"/>
+      <path d="M70 112q-6-8 0-15t0-15M82 110q-6-8 0-15t0-15M94 112q-6-8 0-15t0-15" stroke="#fff6e0" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <g fill="#fff"><ellipse cx="38" cy="130" rx="10" ry="4.6"/><ellipse cx="122" cy="130" rx="10" ry="4.6"/><ellipse cx="80" cy="147" rx="10" ry="3.6"/></g>
+      <ellipse cx="80" cy="176" rx="24" ry="8" fill="#e2453c"/><path d="M62 180L58 200M98 180L102 200" stroke="#2b1511" stroke-width="5"/>` },
+
+    p16: { alt: '海边的灯塔照出一道光，光里有一只小纸船', art: `
+      <rect width="160" height="200" fill="#1c3f5e"/>
+      <path d="M0 112H160V200H0Z" fill="#12293f"/>
+      <path d="M42 48L160 92V146Z" fill="#ffe9a0" opacity=".75"/>
+      <path d="M30 62H54L60 156H24Z" fill="#f4efe2"/><path d="M29 80H55L56.5 98H27.5ZM26.5 118H57.5L59 138H25Z" fill="#d8483c"/>
+      <rect x="30" y="40" width="24" height="18" fill="#ffd84f"/><path d="M26 58H58V64H26ZM28 40L42 26L56 40Z" fill="#5b1f1c"/>
+      <path d="M0 160Q20 142 44 148T84 176L92 200H0Z" fill="#3d4a4c"/>
+      <path d="M118 118H146L139 130H125Z" fill="#fff"/><path d="M122 118L132 102L142 118Z" fill="#dfe8ef"/>
+      <path d="M104 134q8-5 16 0t16 0t16 0M92 158q8-5 16 0t16 0t16 0M112 182q8-5 16 0t16 0" stroke="#5f8cab" stroke-width="2.6" fill="none"/>
+      <g fill="#dbe7f0"><circle cx="86" cy="20" r="1.8"/><circle cx="120" cy="34" r="1.6"/><circle cx="146" cy="16" r="2"/><circle cx="14" cy="22" r="1.6"/></g>` },
+
+    p17: { alt: '沙滩上的玻璃瓶，瓶里有一封信和一朵花', art: `
+      <rect width="160" height="200" fill="#ffd9a0"/>
+      <circle cx="116" cy="40" r="17" fill="#ff9a5c"/>
+      <path d="M0 58H160V104Q120 92 80 104T0 100Z" fill="#3b9aa0"/><path d="M0 100Q40 90 80 104T160 104" stroke="#fff" stroke-width="5" fill="none"/>
+      <path d="M12 76h22M52 70h26M100 80h30" stroke="#a9dedb" stroke-width="2.6" stroke-linecap="round"/>
+      <g transform="rotate(-20 80 144)"><rect x="24" y="118" width="88" height="50" rx="16" fill="#d8f0e6"/><path d="M108 128L128 134V152L108 158Z" fill="#d8f0e6"/><rect x="126" y="132" width="15" height="22" rx="3" fill="#a3683d"/>
+      <rect x="38" y="128" width="42" height="28" fill="#fff"/><path d="M38 128L59 145L80 128" stroke="#d8483c" stroke-width="3" fill="none"/><circle cx="59" cy="146" r="4.5" fill="#d8483c"/>
+      <path d="M84 150L98 138" stroke="#3f8a57" stroke-width="3"/><circle cx="99" cy="137" r="7" fill="#e96a9a"/><circle cx="99" cy="137" r="2.6" fill="#ffd84f"/>
+      <rect x="24" y="118" width="88" height="50" rx="16" fill="none" stroke="#5fae9f" stroke-width="3"/><path d="M36 124H84" stroke="#fff" stroke-width="3" stroke-linecap="round"/></g>
+      <path d="M124 184l4-9l4 9l9 0l-7 6l3 9l-9-5l-9 5l3-9l-7-6z" fill="#e8743b"/>` },
+
+    p18: { alt: '黑树林里一条发白的路，路上有个红斗篷，树后有许多双眼睛', art: `
+      <rect width="160" height="200" fill="#2d4a4a"/>
+      <circle cx="82" cy="40" r="17" fill="#e6efd8"/>
+      <path d="M0 96Q80 84 160 96V200H0Z" fill="#162a2a"/>
+      <path d="M78 92H88Q70 112 96 130T120 200H42Q82 164 66 134T78 92Z" fill="#c8cfb8"/>
+      <g fill="#0b1616"><path d="M0 0H22L18 200H0ZM138 0H160V200H144ZM34 0H48L46 146H34ZM112 0H124L126 150H112Z"/><path d="M58 20H64V108H58ZM98 14H104V110H98Z"/></g>
+      <path d="M18 44L36 26M46 60L62 44M112 56L96 40M140 40L122 22M18 98L34 84M142 96L126 80" stroke="#0b1616" stroke-width="5"/>
+      <g fill="#ffd84f"><ellipse cx="26" cy="72" rx="3" ry="4.5"/><ellipse cx="33" cy="72" rx="3" ry="4.5"/><ellipse cx="51" cy="94" rx="2.4" ry="3.6"/><ellipse cx="57" cy="94" rx="2.4" ry="3.6"/><ellipse cx="128" cy="112" rx="3" ry="4.5"/><ellipse cx="136" cy="112" rx="3" ry="4.5"/><ellipse cx="107" cy="78" rx="2.4" ry="3.6"/><ellipse cx="113" cy="78" rx="2.4" ry="3.6"/><ellipse cx="24" cy="128" rx="3" ry="4.5"/><ellipse cx="32" cy="128" rx="3" ry="4.5"/></g>
+      <path d="M85 160q7 2 7 9l5 19H73l5-19q0-7 7-9z" fill="#d8483c"/>` }
   };
 
   root.XZScenes = scenes;
