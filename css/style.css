@@ -170,7 +170,8 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .darkline { font-weight: 600; }
 .rules { padding-left: 1.2em; margin: 10px 0 18px; font-size: 14px; color: var(--soft); display: grid; gap: 6px; }
 
-.stack { display: grid; gap: 10px; }
+.stack { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#menuBack, #menuAgain, #menuDemo[hidden] + #menuHome { grid-column: 1 / -1; }
 .stack button, #resume { min-height: 48px; border-radius: 10px; font-size: 16px; }
 .stack button:not(.primary), #resume { background: var(--raised); }
 
@@ -191,7 +192,20 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .gate h2 { font-size: 26px; }
 .gate p { max-width: 20em; text-wrap: balance; }
 
+/* 难度：选中的一项除底色外还带对勾 */
+.levelbox { width: 100%; max-width: 360px; }
+.levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin-bottom: 6px; border-radius: 12px; background: var(--raised); }
+.levels button { border-radius: 8px; font-size: 16px; }
+.levels [aria-pressed="true"] { background: var(--text); color: var(--ground); font-weight: 700; }
+.levels [aria-pressed="true"]::before { content: "✓ "; }
+.home .levelbox p { max-width: none; }
+.menulevel { margin: 0 0 16px; font-size: 14px; }
+@media (max-height: 620px) { .home { gap: 8px; } .home p { font-size: 15px; } .home h1 { font-size: 36px; } .fan { --h: min(20cqh, 42cqw); padding: 8px 0; } }
+
 /* 总榜 */
+.share { margin: 14px 0 8px; display: grid; gap: 8px; font-size: 14px; }
+.share button { min-height: 48px; border-radius: 10px; font-size: 16px; background: var(--raised); }
+.share input { width: 100%; min-height: 44px; padding: 0 10px; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: none; }
 .sofar { margin: 10px; font-size: 14px; color: var(--soft); }
 .result details { border-bottom: 1px solid var(--raised); }
 .result summary { min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 10px; cursor: pointer; font-size: 15px; }

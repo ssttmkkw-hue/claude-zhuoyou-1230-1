@@ -17,9 +17,9 @@
     return { ...game, rounds: [...game.rounds, { topic, sealed: {}, desk: R.createRound(topic), round: null }] };
   }
 
-  function create({ id, seed, mode = 'solo' }) {
+  function create({ id, seed, mode = 'solo', level = 'normal' }) {
     const rivals = [0, 1, 2, 3].filter(s => !HUMANS[mode].includes(s));
-    return openRound({ id: String(id), seed: String(seed), mode, seq: 0, over: false, rounds: [], topics: root.XZDeal.plan(seed, rivals) });
+    return openRound({ id: String(id), seed: String(seed), mode, level, seq: 0, over: false, rounds: [], topics: root.XZDeal.plan(seed, rivals, root.XZRoutes, level) });
   }
 
   /* pick 选图；reveal 揭图；scored 本轮结束；final 总榜 */
@@ -43,7 +43,7 @@
   }
 
   const patch = (game, change) => ({ ...game, rounds: [...game.rounds.slice(0, -1), { ...current(game), ...change }] });
-  const aiPoint = round => R.pointCard(round, round.turn, AI.choosePoint(R.seatView(round, round.turn)));
+  const aiPoint = (round, level) => R.pointCard(round, round.turn, AI.choosePoint(R.seatView(round, round.turn), level));
 
   function perform(game, action) {
     const at = stage(game), now = current(game), seat = actor(game);
@@ -76,12 +76,12 @@
       case 'ai': {
         if (at !== 'reveal') return wrong;
         if (isHuman(game, seat)) return refuse(game, 'turn');
-        return { ok: true, game: patch(game, { round: aiPoint(now.round).state }) };
+        return { ok: true, game: patch(game, { round: aiPoint(now.round, game.level).state }) };
       }
       case 'skip': {
         if (!canSkip(game)) return wrong;
         let round = now.round;
-        while (round.phase === 'reveal') round = aiPoint(round).state;
+        while (round.phase === 'reveal') round = aiPoint(round, game.level).state;
         return { ok: true, game: patch(game, { round }) };
       }
       case 'next':
@@ -133,7 +133,7 @@
   function pack(game) {
     const now = current(game);
     return JSON.stringify({
-      stamp: STAMP, id: game.id, seed: game.seed, mode: game.mode, seq: game.seq,
+      stamp: STAMP, id: game.id, seed: game.seed, mode: game.mode, level: game.level, seq: game.seq,
       roundNo: game.rounds.length, stage: stage(game), actor: actor(game), draft: now.desk.picks,
       log: game.rounds.map(r => ({ sealed: r.sealed, moves: r.round ? r.round.ledger.map(e => e.card) : [] }))
     });
@@ -143,6 +143,7 @@
     try {
       const d = JSON.parse(text);
       if (d.stamp !== STAMP || !HUMANS[d.mode] || !(d.log.length >= 1 && d.log.length <= ROUNDS)) return null;
+      if (d.level !== undefined && !Object.hasOwn(AI.LEVELS, d.level)) return null; // 第 5 轮以前的存档没有难度，按标准读
       let game = create(d);
       const go = action => {
         const r = act(game, action);

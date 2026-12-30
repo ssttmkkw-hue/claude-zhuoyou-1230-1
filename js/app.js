@@ -9,7 +9,11 @@
   const FULL = `最多 ${MAX_PICKS} 张，先取消一张再选`;
 
   /* 网址带 ?seed=… 时第一局用指定的种子，同一种子的题目和对手完全一样 */
-  const link = new URLSearchParams(location.search).get('seed') || '';
+  const query = new URLSearchParams(location.search);
+  const linkSeed = query.get('seed') || '';
+  const linkLevel = Object.hasOwn(XZAI.LEVELS, query.get('level') || '') ? query.get('level') : '';
+  const link = linkLevel ? `${linkSeed}&${linkLevel}` : linkSeed;   // 存档用它认出是不是同一个链接
+  let linkUsed = false;     // 链接里的那局只开一次，之后首页发新题
   let game = null;          // 整局状态，只经 G.act 改变
   let page = 'home';        // home 首页；table 牌桌；result 本轮结算或总榜
   let veiled = true;        // 双人局：还没有人确认接手，不渲染任何人的暗选
@@ -95,8 +99,24 @@
     return result;
   }
 
-  function begin(mode, seed) {
-    game = G.create({ id: Date.now().toString(36), seed, mode });
+  /* 难度偏好另存，存不下也不影响玩 */
+  const LEVEL_KEY = 'xinzhao-level';
+  let level = 'normal';
+  try { if (Object.hasOwn(XZAI.LEVELS, localStorage.getItem(LEVEL_KEY) || '')) level = localStorage.getItem(LEVEL_KEY); } catch { /* 用标准 */ }
+  if (linkSeed) level = linkLevel || 'normal';
+  function setLevel(next) {
+    level = next;
+    try { localStorage.setItem(LEVEL_KEY, level); } catch { /* 只在本页有效 */ }
+    render();
+  }
+
+  function beginNew(mode) {
+    const seed = !linkUsed && linkSeed || roll();
+    linkUsed = true;
+    begin(mode, seed, level);
+  }
+  function begin(mode, seed, atLevel) {
+    game = G.create({ id: Date.now().toString(36), seed, mode, level: atLevel });
     enter();
     save(true);
     render();
@@ -159,11 +179,17 @@
   function renderHome() {
     $('homeArt').innerHTML = ['p03', 'p27', 'p21'].map(XZArt).join('');
     $('noSave').hidden = canSave;
+    for (const b of $('levels').children) b.setAttribute('aria-pressed', b.dataset.level === level);
+    $('levelNote').textContent = XZAI.LEVELS[level].note;
+    const invited = !!linkSeed && !linkUsed;
+    $('invite').hidden = !invited;
+    $('about').hidden = invited;
+    if (invited) $('invite').textContent = `这个链接带着一局题。选“${XZAI.LEVELS[linkLevel || 'normal'].name}”一个人玩，词、图和对手的勾选都与发来的那局相同。`;
     const saved = game ? { game } : load();
     $('resume').hidden = !saved;
     if (saved) {
       const g = saved.game;
-      $('resume').textContent = g.over ? '看上一局总榜' : `继续上一局（${g.mode === 'duo' ? '双人' : '单人'}，第 ${g.rounds.length} 轮）`;
+      $('resume').textContent = g.over ? '看上一局总榜' : `继续上一局（${g.mode === 'duo' ? '双人' : '单人'}${XZAI.LEVELS[g.level].name}，第 ${g.rounds.length} 轮）`;
     }
     button('second', '两人同机');
     button('action', '一个人玩');
@@ -293,7 +319,7 @@
         return other.length ? `${head}没有收获，靠的是${other.join('、')}` : `${head}没有收获，只是挑了最接近的`;
       }
       if (!found.length) return `${head}：${seen.join('、')}，不搭题`;
-      return XZAI.score(word, card, s) > XZAI.BAR + XZAI.NOISE ? `${head}：${found.join('、')}，但有更想选的` : `${head}：只有${found.join('、')}，把握不够`;
+      return XZAI.nearMiss(word, card, s, game.level) ? `${head}：${found.join('、')}，但有更想选的` : `${head}：只有${found.join('、')}，把握不够`;
     });
     if (!lines.length) return '';
     return `<small>${fell ? '<b>误判在哪</b>' : ''}${lines.map(l => `<span>${l}</span>`).join('')}</small>`;
@@ -359,7 +385,8 @@
           const { rows, log } = roundReport(table);
           const mine = G.humans(game).map(h => `${seatName(h)} ${scores(table.round)[h].total} 星`).join('，');
           return `<details><summary>第 ${i + 1} 轮 <b>${table.topic.word}</b> ${mine}</summary><ol class="board">${rows}</ol><h3>逐图得星</h3><ol class="log">${log}</ol></details>`;
-        }).join('') + '<p class="note">“同题重玩”的词、图和机器对手的勾选都与这局相同。</p>';
+        }).join('') + '<p class="note">“同题重玩”的词、图和机器对手的勾选都与这局相同。</p>' +
+        (duo() ? '' : '<div class="share"><p>发给朋友玩同一局，比比谁得星多。</p><button type="button" id="share">复制这局的链接</button><input id="shareUrl" readonly aria-label="这局的链接" hidden></div>');
     } else {
       const { rows, log } = roundReport(now());
       const sofar = game.rounds.length > 1 ? `<p class="sofar">前 ${game.rounds.length} 轮合计：${sums.map(r => `${seatName(r.seat)} ${r.total}`).join('，')}</p>` : '';
@@ -430,7 +457,7 @@
       if (!aside) {
         const first = newcomer();
         closeDemo();
-        if (first) begin('solo', link || roll());
+        if (first) beginNew('solo');
         return;
       }
       game = XZDemo.choose(game, otherPath());
@@ -484,10 +511,10 @@
 
   /* 主按钮。seq 取自按钮渲染时的动作序号，过期的点击不生效。 */
   function advance(seq) {
-    if (page === 'home') return begin('solo', link || roll());
+    if (page === 'home') return beginNew('solo');
     if (game.demo) return demoNext(seq, false);
     const at = G.stage(game);
-    if (at === 'final') return begin(game.mode, freshSeed());
+    if (at === 'final') return begin(game.mode, freshSeed(), game.level);
     if (page === 'result') {
       if (!act({ type: 'next' }, seq).ok) return;
       page = G.stage(game) === 'final' ? 'result' : 'table';
@@ -514,9 +541,9 @@
   }
 
   function second(seq) {
-    if (page === 'home') return begin('duo', link || roll());
+    if (page === 'home') return beginNew('duo');
     if (game.demo) return demoNext(seq, true);
-    if (G.stage(game) === 'final') return begin(game.mode, game.seed);
+    if (G.stage(game) === 'final') return begin(game.mode, game.seed, game.level);
     if (act({ type: 'skip' }, seq).ok) showResult();
   }
 
@@ -648,12 +675,36 @@
   $('sealedGo').addEventListener('click', () => $('sealed').close());
   for (const id of ['sealed', 'confirm', 'menu']) $(id).addEventListener('close', settle);
 
+  /* 链接只含种子和难度。剪贴板用不了时，把链接显示出来供长按复制。 */
+  $('result').addEventListener('click', async e => {
+    if (e.target.id !== 'share') return;
+    const url = `${location.href.split(/[?#]/)[0]}?seed=${encodeURIComponent(game.seed)}&level=${game.level}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      e.target.textContent = '已复制，去粘贴给朋友';
+    } catch {
+      const box = $('shareUrl');
+      box.value = url;
+      box.hidden = false;
+      box.focus();
+      box.select();
+      e.target.textContent = '没能自动复制，请长按下面的链接';
+    }
+  });
+
   /* ---- 菜单与首页 ---- */
+  $('levels').innerHTML = Object.entries(XZAI.LEVELS).map(([id, l]) => `<button type="button" data-level="${id}">${l.name}</button>`).join('');
+  $('levels').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (b) setLevel(b.dataset.level);
+  });
   $('menuOpen').addEventListener('click', () => {
     const demo = !!game.demo;
     $('menuDemo').hidden = $('menuAgain').hidden = demo;
     $('menuBack').textContent = demo ? '继续看示范' : '继续玩';
     $('menuHome').textContent = demo && shelf.page !== 'home' ? '退出示范，回到牌局' : '回首页';
+    $('menuLevel').hidden = demo;
+    $('menuLevel').textContent = `难度${XZAI.LEVELS[game.level].name}：${XZAI.LEVELS[game.level].note}`;
     $('menuAgain').textContent = '这一局从头再来';
     $('menuAgain').dataset.sure = '';
     open($('menu'));
@@ -666,7 +717,7 @@
       return settle();
     }
     $('menu').close();
-    begin(game.mode, game.seed);
+    begin(game.mode, game.seed, game.level);
   });
   $('menuDemo').addEventListener('click', () => {
     $('menu').close();
@@ -698,6 +749,8 @@
   const saved = load();
   if (saved && saved.link === link) {
     game = saved.game;
+    linkUsed = true;
+    level = game.level;
     enter();
     if (game.over) page = 'result';
   }

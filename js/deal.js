@@ -15,16 +15,16 @@
     .sort((a, b) => a.at - b.at).map(x => x.item);
 
   /* 返回 { 席位: 勾选 } */
-  const rivalsFor = (word, cards, seed, seats = RIVALS) =>
-    Object.fromEntries(seats.map(seat => [seat, choosePicks({ word, cards, seat, seed })]));
+  const rivalsFor = (word, cards, seed, seats = RIVALS, level) =>
+    Object.fromEntries(seats.map(seat => [seat, choosePicks({ word, cards, seat, seed, level })]));
 
-  /* seats 是由机器扮演的席位；routes 可传入自定的路线供测试 */
-  function plan(seed, seats = RIVALS, routes = root.XZRoutes) {
+  /* seats 是由机器扮演的席位；routes 可传入自定的路线供测试；level 见 XZAI.LEVELS */
+  function plan(seed, seats = RIVALS, routes = root.XZRoutes, level = 'normal') {
     const order = shuffled(routes, seed, 'route');
     for (let n = 0; n < order.length * 20; n++) {
       const key = `${seed}.${n}`;
       const topics = shuffled(order[n % order.length], key, 'order').map(({ word, cards }) =>
-        ({ word, cards: shuffled(cards, key, 'place'), rivals: rivalsFor(word, cards, key, seats) }));
+        ({ word, cards: shuffled(cards, key, 'place'), rivals: rivalsFor(word, cards, key, seats, level) }));
       if (topics.every(t => suits(Object.values(t.rivals)))) return topics;
     }
     throw new Error('没有合格的路线');

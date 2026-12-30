@@ -26,7 +26,7 @@
   };
 
   const make = (seq, path, step, round) => ({
-    id: `demo${path || ''}`, mode: 'solo', seq, over: false, topics: [topic],
+    id: `demo${path || ''}`, mode: 'solo', level: 'normal', seq, over: false, topics: [topic],
     rounds: [{ topic, sealed: {}, desk: { ...R.createRound(topic), picks: PICKS[0] }, round }],
     demo: { path, step }
   });

@@ -67,7 +67,7 @@ test.after(() => {
 
 /* 种子 27（单人）：第一题“离开”，三名对手都选了 1、7，没有人选 2、3、4，小满选得最多；第二题“守护”。
    每个页面用独立的浏览器环境，互不共享存档。start 为空时停在首页，before 是页面脚本之前运行的代码。 */
-async function openPage(width, height, { seed = 27, start = '#action', before = '', context } = {}) {
+async function openPage(width, height, { seed = 27, start = '#action', before = '', context, query = '' } = {}) {
   const { browserContextId } = context ? { browserContextId: context } : await send('Target.createBrowserContext');
   const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -76,7 +76,7 @@ async function openPage(width, height, { seed = 27, start = '#action', before = 
   await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
   await s('Emulation.setTouchEmulationEnabled', { enabled: true });
   if (before) await s('Page.addScriptToEvaluateOnNewDocument', { source: before });
-  await s('Page.navigate', { url: `${origin}${BASE}?seed=${seed}` });
+  await s('Page.navigate', { url: `${origin}${BASE}?seed=${seed}${query}` });
   const js = async expression => {
     const r = await s('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
@@ -119,7 +119,7 @@ const AUDIT = `(()=>{
   const scope = document.querySelector('dialog[open]') || document, bad = [];
   for (const b of scope.querySelectorAll('button')) {
     const r = b.getBoundingClientRect();
-    if (!r.width || b.closest('details')) continue;
+    if (!r.width || b.closest('details, .share')) continue;
     const name = b.getAttribute('aria-label') || b.textContent;
     if (r.width < 44 || r.height < 44) bad.push(name + ' 太小 ' + r.width + 'x' + r.height);
     if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(name + ' 超出视口');
@@ -584,7 +584,7 @@ test('坠落后可一步跳到结算；菜单能重来、回首页、接着玩',
   assert.deepEqual(await p.js(AUDIT), []);
   await p.shot('25-menu');
   await p.tap('#menuHome'); await p.settle();
-  assert.match(await p.text('#resume'), /继续上一局（单人，第 1 轮）/);
+  assert.match(await p.text('#resume'), /继续上一局（单人标准，第 1 轮）/);
   assert.deepEqual(await p.js(AUDIT), []);
   await p.shot('26-home-resume');
   await p.tap('#resume'); await p.settle();
@@ -781,6 +781,85 @@ test('大图左右滑动翻页，竖向和很短的滑动不翻', async () => {
   assert.equal(await p.picked(), '', '滑动不勾选');
   await p.close();
 });
+
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：选难度、存续、带难度的链接开出同一局`, async () => {
+    const chosen = p => p.js('document.querySelector("#levels [aria-pressed=true]").dataset.level');
+    const deal = p => p.js('JSON.stringify([...document.querySelectorAll(".pick")].map(b => b.dataset.card))');
+    const oneScreen = p => p.js('document.getElementById("home").scrollHeight <= document.getElementById("home").clientHeight + 1');
+    const p = await openPage(w, h, { start: null });
+    assert.equal(await chosen(p), 'normal');
+    await p.tap('[data-level=hard]');
+    assert.equal(await chosen(p), 'hard');
+    assert.match(await p.text('#levelNote'), /兼顾别人/);
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.shot('50-level');
+    await p.tap('#action'); await p.settle();
+    const first = await deal(p);
+    assert.equal((await saved(p)).level, 'hard');
+    await p.reload(); await p.settle();
+    assert.equal(await deal(p), first);
+    assert.equal((await saved(p)).level, 'hard', '刷新后难度不变');
+    await p.tap('#menuOpen'); await p.settle();
+    assert.match(await p.text('#menuLevel'), /难度较难：/);
+    assert.deepEqual(await p.js(AUDIT), []);
+    await p.shot('51-menu-level');
+    await p.tap('#menuBack'); await p.settle();
+
+    let tallies = '';
+    for (let n = 1; n <= 4; n++) {
+      await pickAndLock(p, 1, 5);
+      tallies += await p.text('#sealedTally');
+      await p.tap('#sealedGo'); await p.settle();
+      await finishRound(p);
+      assert.deepEqual(await p.js(FITS), []);
+      await p.tap('#action'); await p.settle();
+    }
+    // 剪贴板可用时写入链接，不可用时显示出来
+    await p.js('Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async t => { window.copied = t; } } })');
+    await p.js('document.getElementById("share").scrollIntoView({ block: "center" })');
+    assert.deepEqual(await p.js(AUDIT.replace("querySelectorAll('button')", "querySelectorAll('#share')").replace('details, .share', 'details')), []);
+    await p.tap('#share'); await sleep(50);
+    const url = await p.js('window.copied');
+    assert.equal(url, `${origin}${BASE}?seed=27&level=hard`);
+    assert.match(await p.text('#share'), /已复制/);
+    await p.js('Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined })');
+    await p.tap('#share'); await sleep(50);
+    assert.equal(await p.js('document.getElementById("shareUrl").value'), url);
+    await p.shot('52-share');
+
+    await p.tap('#menuOpen'); await p.settle();
+    await p.tap('#menuHome'); await p.settle();
+    assert.equal(await p.js('document.getElementById("invite").hidden'), true, '链接里的局已经开过');
+    await p.tap('#action'); await p.settle();
+    assert.notEqual((await saved(p)).seed, '27', '再从首页开局就是新题');
+    assert.equal((await saved(p)).level, 'hard', '沿用上次的难度');
+    await p.close();
+
+    const q = await openPage(w, h, { start: null, query: '&level=hard' });
+    assert.equal(await chosen(q), 'hard');
+    assert.match(await q.text('#invite'), /选“较难”一个人玩/);
+    assert.deepEqual(await q.js(AUDIT), []);
+    assert.equal(await oneScreen(q), true);
+    await q.shot('53-invite');
+    await q.tap('#action'); await q.settle();
+    assert.equal(await deal(q), first);
+    let again = '';
+    for (let n = 1; n <= 4; n++) {
+      await pickAndLock(q, 1, 5);
+      again += await q.text('#sealedTally');
+      await q.tap('#sealedGo'); await q.settle();
+      await finishRound(q);
+      await q.tap('#action'); await q.settle();
+    }
+    assert.equal(again, tallies);
+    await q.close();
+
+    const bad = await openPage(w, h, { start: null, query: '&level=constructor' });
+    assert.equal(await chosen(bad), 'normal', '写错的难度按标准');
+    await bad.close();
+  });
+}
 
 test('全程无控制台错误，也没有站外请求', () => {
   assert.deepEqual(problems, []);

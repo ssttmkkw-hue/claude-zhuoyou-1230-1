@@ -21,7 +21,9 @@
       <div class="fan" id="homeArt" aria-hidden="true"></div>
       <h1>心照图鉴</h1>
       <p>看一个词，从九张图里挑出别人也会想到的。有人和你想到一处，就各自得星；只有你一个人选，就坠落。</p>
-      <p class="soft">一局四轮，三十六张图不重复。两人同机时轮流拿手机，另外两席由机器补上。</p>
+      <p class="soft" id="about">一局四轮，三十六张图不重复。两人同机时轮流拿手机，另外两席由机器补上。</p>
+      <p class="soft" id="invite" hidden></p>
+      <div class="levelbox"><div class="levels" id="levels" role="group" aria-label="对手难度"></div><p class="soft" id="levelNote" role="status"></p></div>
       <p class="warnline" id="noSave" hidden>浏览器不让保存进度，本局无法续玩。请不要刷新页面。</p>
       <button type="button" id="resume" hidden></button>
       <button type="button" class="quiet" id="demoOpen">第一次玩？先看一遍示范</button>
@@ -76,10 +78,11 @@
     <li>独自选得最多的人在黑暗里。坠落后，每张得过星的图扣 1 星。</li>
     <li>四轮净得星相加，同分同名次。</li>
   </ul>
+  <p class="menulevel" id="menuLevel"></p>
   <div class="stack">
     <button type="button" class="primary" id="menuBack">继续玩</button>
-    <button type="button" id="menuDemo">看一遍示范</button>
     <button type="button" id="menuAgain"></button>
+    <button type="button" id="menuDemo">看一遍示范</button>
     <button type="button" id="menuHome">回首页</button>
   </div>
 </dialog>
