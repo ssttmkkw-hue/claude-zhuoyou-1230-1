@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-for (const f of ['rules', 'features', 'data', 'ai', 'deal', 'game', 'pair', 'record']) require(`../js/${f}.js`);
+for (const f of ['rules', 'features', 'data', 'ai', 'deal', 'game', 'pair', 'daily', 'record']) require(`../js/${f}.js`);
 const { XZPair: P, XZGame: G, XZAI, XZRecord: B } = globalThis;
 
 const must = (g, a, rule = P) => { const r = rule.act(g, a); assert.ok(r.ok, `${JSON.stringify(a)}：${r.reason}`); return r.game; };

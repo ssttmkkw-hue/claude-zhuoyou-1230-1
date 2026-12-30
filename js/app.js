@@ -17,11 +17,16 @@
   /* ?far=… 是异地默契的邀请或回信。解不开就在首页说明，照常可以玩别的。 */
   const farCode = query.get('far') || '';
   const farLetter = farCode ? XZPair.decode(farCode) : null;
-  const linkSeed = query.get('seed') || '';
+  /* ?day=20261230 是某一天的每日一题；写成 ?seed=d20261230 也算 */
+  const askedDay = farCode ? '' : query.has('day') ? `d${query.get('day')}` : XZDeal.dayNo(query.get('seed') || '') !== null ? query.get('seed') : '';
+  const today = () => XZDaily.seedOf(new Date());
+  /* 时区靠前的朋友会早一天发来，再往后的题不给看 */
+  const linkDay = askedDay && XZDeal.dayNo(askedDay) !== null && XZDeal.dayNo(askedDay) <= XZDeal.dayNo(today()) + 1 ? askedDay : '';
+  const linkSeed = askedDay ? '' : query.get('seed') || '';
   const linkLevel = Object.hasOwn(XZAI.LEVELS, query.get('level') || '') ? query.get('level') : '';
   const linkPair = !!linkSeed && query.get('mode') === 'pair';
   const linkRush = !!linkSeed && !linkPair && query.get('rush') === '1';
-  const link = farLetter ? `far:${farCode}` : linkPair ? `${linkSeed}&pair` : `${linkSeed}${linkLevel && `&${linkLevel}`}${linkRush ? '&rush' : ''}`;   // 存档用它认出是不是同一个链接
+  const link = farLetter ? `far:${farCode}` : linkDay ? `day:${linkDay}` : linkPair ? `${linkSeed}&pair` : `${linkSeed}${linkLevel && `&${linkLevel}`}${linkRush ? '&rush' : ''}`;   // 存档用它认出是不是同一个链接
   let linkUsed = false;     // 链接里的那局只开一次，之后首页发新题
   let game = null;          // 整局状态，只经 G.act 改变
   let page = 'home';        // home 首页；table 牌桌；result 本轮结算、总榜或寄出邀请
@@ -43,37 +48,52 @@
     }
   }, true);
 
-  /* ---- 存档 ---- */
+  /* ---- 存档 ----
+     每日一题另存一份，和平常的牌局互不覆盖。 */
   const KEY = 'xinzhao-save';
+  const KEYS = { main: KEY, day: 'xinzhao-save-day' };
+  const slotOf = g => XZDaily.is(g) ? 'day' : 'main';
+  const LAST = 'xinzhao-last';   // 最后玩的是哪一份，刷新后回到它
   let canSave = true;
-  let known = null;         // 本页最近一次读到或写下的存档原文
-  let ousted = false;       // 另一个页面接着存了进度，本页不再写，免得互相覆盖
-  function store(text) {
-    try { localStorage.setItem(KEY, text); } catch { canSave = false; }
-  }
+  const kept = {};          // 本页正在玩的牌局，按存档位放
+  const known = {};         // 本页最近一次读到或写下的存档原文
+  const ousted = {};        // 另一个页面接着存了进度，本页不再写，免得互相覆盖
   /* takeover：新开一局时直接接管存档 */
   function save(takeover) {
-    if (takeover) ousted = false;
-    if (!canSave || ousted) return;
+    const slot = slotOf(game);
+    kept[slot] = game;
+    if (takeover) ousted[slot] = false;
+    if (!canSave || ousted[slot]) return;
     if (!takeover) {
-      const theirs = localStorage.getItem(KEY);
-      if (theirs !== null && theirs !== known) {
-        ousted = true;
+      const theirs = localStorage.getItem(KEYS[slot]);
+      if (theirs !== null && theirs !== known[slot]) {
+        ousted[slot] = true;
         notice = { text: '另一个页面也在玩，进度以那边为准，这一页不再保存', warn: true };
         return;
       }
     }
-    known = JSON.stringify({ link, data: G.pack(game) });
-    store(known);
+    known[slot] = JSON.stringify({ link, data: G.pack(game) });
+    try { localStorage.setItem(KEYS[slot], known[slot]); localStorage.setItem(LAST, slot); } catch { canSave = false; }
     if (!canSave) notice = { text: '进度存不下来了，本局无法续玩，请不要刷新', warn: true };
   }
-  function load() {
+  function load(slot) {
     try {
-      known = localStorage.getItem(KEY);
-      const saved = JSON.parse(known);
+      known[slot] = localStorage.getItem(KEYS[slot]);
+      const saved = JSON.parse(known[slot]);
       const restored = saved && G.unpack(saved.data);
-      return restored && { link: saved.link, game: restored };
+      return restored && slotOf(restored) === slot ? { link: saved.link, game: restored } : null;
     } catch { return null; }
+  }
+  const heldIn = slot => kept[slot] || load(slot)?.game || null;
+  /* 接着玩某个存档位里的牌局 */
+  function resume(slot) {
+    game = heldIn(slot);
+    if (!game) return render();
+    ousted[slot] = false;
+    enter();
+    if (ended(game)) page = 'result';
+    save();                 // 记下最后玩的是这一局，刷新后回到它
+    render();
   }
   try { localStorage.setItem(KEY + '-test', '1'); localStorage.removeItem(KEY + '-test'); } catch { canSave = false; }
 
@@ -88,6 +108,7 @@
   const nth = (card, entry = now()) => entry.topic.cards.indexOf(card) + 1;
   const pair = () => game.mode === 'pair';
   const far = () => !!game.far;
+  const daily = () => !game.demo && XZDaily.is(game);
   const duo = () => game.mode !== 'solo' && !far();   // 两个人轮流拿手机，要遮屏
   const ended = g => ['final', 'sent'].includes(G.stage(g));
 
@@ -139,6 +160,11 @@
     const text = filed?.id !== game.id ? '图鉴' : !filed.counted ? '这一题以前记过，不重复计。图鉴' : filed.fresh.length ? `图鉴新收 ${filed.fresh.length} 张，现有` : '这局没有新图入册。图鉴';
     return `<button type="button" class="quiet filed" data-album>${text} ${collected()}</button>`;
   }
+
+  /* 某天的成绩，没走完过则为空 */
+  const dayDone = seed => XZDaily.history(book.games, today()).done.get(seed);
+  const base = () => location.href.split(/[?#]/)[0];
+  const dayText = r => XZDaily.text(r, `${base()}?day=${r.day.slice(1)}`);
 
   /* 本机寄出过的链接，点开自己寄的那封时能认出来 */
   const SENT_KEY = 'xinzhao-sent';
@@ -207,6 +233,13 @@
     enter();
     save(true);
     render();
+  }
+  /* 做某一天的题：做到一半就接着，否则从头开一局 */
+  function playDay(seed) {
+    linkUsed = true;
+    const old = heldIn('day');
+    if (old?.seed === seed && !ended(old)) return resume('day');
+    begin('solo', seed, 'normal', null, false);
   }
   function enter() {
     page = 'table';
@@ -398,25 +431,31 @@
   const hint = text => { $('hint').dataset.text = text; };
 
   function renderHome() {
+    const first = !book.games.length;
     $('homeArt').innerHTML = ['p78', 'p37', 'p99'].map(XZArt).join('');
     $('noSave').hidden = canSave;
     for (const b of $('levels').children) b.setAttribute('aria-pressed', b.dataset.level === level);
-    $('levelNote').textContent = XZAI.LEVELS[level].note;
-    $('albumOpen').textContent = `我的图鉴 ${collected()}`;
-    $('rushPref').textContent = `试玩规则：单人局可抢先一次，${rush ? '开' : '关'}`;
+    $('levelNote').textContent = `${XZAI.LEVELS[level].note}${rush ? '。一个人玩时，每局可抢先指一次' : ''}`;
+    $('albumOpen').textContent = `${first ? '我的' : ''}图鉴 ${collected()}`;
+    $('rushPref').textContent = `抢先一次：${rush ? '开' : '关'}`;
     $('rushPref').setAttribute('aria-pressed', rush);
-    const letter = !linkUsed && farLetter;
-    const invited = !linkUsed && (!!farCode || !!linkSeed);
+    $('demoOpen').textContent = first ? '第一次玩？看示范' : '看示范';
+    const letter = !linkUsed && farLetter, dayLetter = !linkUsed && linkDay;
+    const invited = !linkUsed && (!!farCode || !!linkSeed || !!askedDay);
     /* 邀请页只讲默契的玩法，不提坠落和难度 */
     $('levels').parentElement.hidden = $('pitch').hidden = $('demoOpen').hidden = $('rushPref').hidden = !!letter;
+    if (first && !rush) $('rushPref').hidden = true;   // 还没走完过一局，先不提试玩规则
+    if (dayLetter) $('levels').parentElement.hidden = $('rushPref').hidden = true;
+    $('dayOpen').hidden = !!letter || !!dayLetter;
+    $('dayOpen').textContent = todayLine();
     $('invite').classList.toggle('soft', !letter);
     $('invite').hidden = !invited;
     $('about').hidden = invited;
-    if (invited) $('invite').textContent = letter ? letterNote() : farCode
+    if (invited) $('invite').textContent = dayLetter ? dayLetterNote() : askedDay ? '这一天的题还没到，或者链接写错了。可以先做今天的。' : letter ? letterNote() : farCode
       ? '这个链接不完整，或者图库已经更新，打不开。请朋友重新发一次；也可以先玩别的。' : linkPair
       ? '这个链接带着一局两人默契的题。选“两人默契”，词和图都与发来的那局相同，看哪一对更合拍。'
       : `这个链接带着一局题。选“${XZAI.LEVELS[linkLevel || 'normal'].name}”一个人玩，词、图和对手的勾选都与发来的那局相同${linkRush ? '，每人可以抢先一次' : ''}。`;
-    const saved = game ? { game } : load();
+    const held = heldIn('main'), saved = held && { game: held };
     if (letter && saved && !ended(saved.game)) $('invite').textContent += '开始后，没玩完的上一局会被替换。';
     $('resume').hidden = !saved;
     if (saved) $('about').hidden = true;   // 回来接着玩的人不必再看介绍，给小屏省出高度
@@ -429,9 +468,24 @@
       button('second', '先玩别的');
       return button('action', replying() ? '接着选' : '看结果');
     }
+    if (dayLetter) {
+      button('second', '先玩别的');
+      return button('action', dayDone(linkDay) ? '看我的成绩' : '做这一题');
+    }
     button('second', '两人对战');
     button('third', '两人默契');
     button('action', '一个人玩');
+  }
+
+  function todayLine() {
+    const day = today(), done = dayDone(day), g = heldIn('day');
+    if (done) return `今天的题：${done.score} 星，第 ${done.rank} 名`;
+    return g?.seed === day && !ended(g) ? `接着做今天的题（第 ${g.rounds.length} 轮）` : `每日一题，${XZDaily.label(day)}`;
+  }
+  function dayLetterNote() {
+    const done = dayDone(linkDay), name = `${XZDaily.label(linkDay)}的每日一题`;
+    return done ? `朋友发来${name}。你做过了，${done.score} 星，第 ${done.rank} 名。`
+      : `朋友发来${name}。一个人对三名机器对手，词、图和对手的勾选都和朋友那局一样。`;
   }
 
   function letterNote() {
@@ -687,8 +741,8 @@
     const sums = G.totals(game);
     if (at === 'final') {
       hint(verdict(sums, '四轮共得'));
-      button('second', '同题重玩');
-      button('action', '换题再来');
+      button('second', daily() ? '回首页' : '同题重玩');
+      button('action', daily() ? '复制成绩' : '换题再来');
     } else {
       hint(verdict(standings(now().round), '得'));
       button('action', game.rounds.length < G.ROUNDS ? `开始第 ${game.rounds.length + 1} 轮` : '看总榜');
@@ -696,13 +750,13 @@
     if ($('result').dataset.key === key) return;
     $('result').dataset.key = key;
     if (at === 'final') {
-      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol>${filedLine()}<h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol><h2>逐轮回看</h2>` +
+      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol>${filedLine()}${daily() ? dayBox() : ''}<h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol><h2>逐轮回看</h2>` +
         game.rounds.map((table, i) => {
           const { rows, log } = roundReport(table);
           const mine = G.humans(game).map(h => `${seatName(h)} ${scores(table.round)[h].total} 星`).join('，');
           return `<details><summary>第 ${i + 1} 轮 <b>${table.topic.word}</b> ${mine}</summary><ol class="board">${rows}</ol>${logHead('h3')}<ol class="log">${log}</ol></details>`;
-        }).join('') + '<p class="note">“同题重玩”的词、图和机器对手的勾选都与这局相同。</p>' +
-        (duo() ? '' : '<div class="share"><p>发给朋友玩同一局，比比谁得星多。</p><button type="button" id="share">复制这局的链接</button><input id="shareUrl" readonly aria-label="这局的链接" hidden></div>');
+        }).join('') + (daily() ? '' : '<p class="note">“同题重玩”的词、图和机器对手的勾选都与这局相同。</p>') +
+        (duo() || daily() ? '' : '<div class="share"><p>发给朋友玩同一局，比比谁得星多。</p><button type="button" id="share">复制这局的链接</button><input id="shareUrl" readonly aria-label="这局的链接" hidden></div>');
     } else {
       const { rows, log } = roundReport(now());
       $('result').innerHTML = `${finest(now())}<ol class="board">${rows}</ol>${ladder()}${logHead('h2')}<ol class="log">${log}</ol>
@@ -710,6 +764,15 @@
     }
     $('result').classList.toggle('whys', whys);
     $('result').scrollTop = 0;
+  }
+
+  /* 每日一题走完：第一次的成绩，做成可以发出去的一段文字 */
+  const dayReport = () => dayDone(game.seed) || XZDaily.report(game);
+  function dayBox() {
+    const r = dayReport(), mine = XZDaily.report(game), { streak } = XZDaily.history(book.games, today());
+    const again = r.score !== mine.score || r.marks.join() !== mine.marks.join();
+    return `<div class="share daybox"><p>${again ? `成绩按第一次算：${r.score} 星，第 ${r.rank} 名。` : ''}${!r.late && streak > 1 ? `已经连着做了 ${streak} 天。` : ''}发给朋友比一比，里面不提词和图。</p>
+      <textarea class="card-text" id="shareUrl" readonly rows="8" aria-label="可以发给朋友的成绩">${dayText(r)}</textarea>${navigator.share ? '<button type="button" id="farSend">用微信等应用发送</button>' : ''}</div>`;
   }
 
   /* ---- 两人默契 ---- */
@@ -831,15 +894,16 @@
   /* ---- 异地默契：寄出邀请与回信 ---- */
 
   const farShare = text => `<div class="share"><p>${text}</p>${navigator.share ? '<button type="button" id="farSend">用微信等应用发送</button>' : ''}<input id="shareUrl" readonly aria-label="要发给朋友的链接" value="${farUrl()}"></div>`;
-  const farUrl = () => `${location.href.split(/[?#]/)[0]}?far=${XZPair.letter(game)}`;
+  const farUrl = () => `${base()}?far=${XZPair.letter(game)}`;
   const farText = () => XZPair.hosting(game) ? `【心照图鉴】我选好了四轮图，看看你和我想到一处的有几张：${farUrl()}`
     : `【心照图鉴】我选完了，我们一共 ${XZPair.total(game)} 分，“${XZPair.title(XZPair.total(game))}”。点开看是哪几张：${farUrl()}`;
-  async function sendLetter() {
+  const outText = () => daily() ? dayText(dayReport()) : farText();
+  async function sendOut() {
     try {
-      await navigator.clipboard.writeText(farText());
+      await navigator.clipboard.writeText(outText());
       say('已复制，去粘贴给朋友');
     } catch {
-      say('没能自动复制，请长按页面里的链接复制', true);
+      say('没能自动复制，请长按页面里的内容复制', true);
     }
     const at = $('result').scrollTop;
     render();
@@ -866,6 +930,12 @@
 
   function openAlbum() {
     readBook();
+    renderAlbum();
+    resetBackup();
+    open($('album'));
+    $('albumBody').scrollTop = 0;
+  }
+  function renderAlbum() {
     const rows = XZRecord.summary(book), cards = Object.keys(XZFeatures), got = Object.keys(book.album).length;
     $('albumCount').textContent = collected();
     $('albumNote').textContent = got ? '点一张图，看它对上过哪些词。' : '和别人想到一处的图会收在这里。走完一局就能收进第一批。';
@@ -875,8 +945,6 @@
     $('albumClear').hidden = !book.games.length && !got;
     $('albumClear').textContent = '清空战绩与图鉴';
     $('albumClear').dataset.sure = '';
-    open($('album'));
-    $('albumBody').scrollTop = 0;
   }
   $('albumGrid').addEventListener('click', e => {
     const b = e.target.closest('[data-leaf]');
@@ -895,9 +963,114 @@
     $('album').close();
     render();
   });
+  /* 备份与合并 */
+  function resetBackup() {
+    $('backupText').hidden = $('backupMerge').hidden = true;
+    $('backupText').value = $('backupNote').textContent = '';
+    $('backupCopy').textContent = '复制备份文字';
+    $('backupOpen').setAttribute('aria-expanded', false);
+  }
+  $('backupCopy').addEventListener('click', async () => {
+    resetBackup();
+    const text = XZRecord.backup(book);
+    try {
+      await navigator.clipboard.writeText(text);
+      $('backupNote').textContent = `已复制，共 ${text.length} 个字符。粘贴到备忘录或发给自己，别删改。`;
+    } catch {
+      $('backupText').hidden = false;
+      $('backupText').readOnly = true;
+      $('backupText').value = text;
+      $('backupText').focus();
+      $('backupText').select();
+      $('backupNote').textContent = '没能自动复制，请长按上面的文字，全选后复制';
+    }
+  });
+  $('backupOpen').addEventListener('click', () => {
+    resetBackup();
+    $('backupText').hidden = $('backupMerge').hidden = $('backupText').readOnly = false;
+    $('backupOpen').setAttribute('aria-expanded', true);
+    $('backupText').focus();
+  });
+  function tellBackup(text) {
+    $('backupNote').textContent = text;
+    $('backupNote').scrollIntoView({ block: 'center' });
+  }
+  $('backupMerge').addEventListener('click', () => {
+    const theirs = XZRecord.restore($('backupText').value);
+    if (!theirs) return tellBackup('这段文字不完整，或者不是心照图鉴的备份。请回去重新复制一次');
+    readBook();
+    const r = XZRecord.merge(book, theirs);
+    book = r.book;
+    writeBook();
+    renderAlbum();
+    resetBackup();
+    render();
+    tellBackup(r.games || r.cards ? `合并好了：多了 ${r.games} 局，图鉴新收 ${r.cards} 张` : '备份里的内容这里都有了');
+  });
   $('albumClose').addEventListener('click', () => $('album').close());
   $('album').addEventListener('close', settle);
   $('albumOpen').addEventListener('click', openAlbum);
+
+  /* ---- 每日一题 ---- */
+
+  const DAYS = 10;
+  let dayAt = null;         // 面板里选中的那天
+  const dayGame = seed => { const g = heldIn('day'); return g?.seed === seed && !ended(g) ? g : null; };
+  function openDays(seed) {
+    readBook();
+    dayAt = seed;
+    renderDays();
+    open($('day'));
+  }
+  function renderDays() {
+    const now = today(), { done, streak } = XZDaily.history(book.games, now);
+    const list = Array.from({ length: DAYS }, (_, i) => XZDaily.shift(now, i + 1 - DAYS)).filter(Boolean);
+    if (!list.includes(dayAt)) list.push(dayAt);   // 朋友发来的可能是更早的，或时区靠前的明天
+    $('dayRule').textContent = `同一天，所有人的词、图和对手都一样。头一遍走完就记成绩。${streak > 1 ? `你已经连着做了 ${streak} 天。` : ''}`;
+    $('days').innerHTML = list.map(d => {
+      const r = done.get(d), state = r ? `${r.score} 星` : dayGame(d) ? '做到一半' : d === now ? '今天' : '没做';
+      return `<button type="button" data-day="${d}" aria-pressed="${d === dayAt}" aria-label="${XZDaily.label(d)}，${state}"${r ? ' class="done"' : ''}><b>${XZDaily.brief(d)}</b><span>${state}</span></button>`;
+    }).join('');
+    const r = done.get(dayAt), half = dayGame(dayAt);
+    $('dayNote').textContent = `${XZDaily.label(dayAt)}，第 ${XZDaily.no(dayAt)} 期。` + (r ? `${r.late ? '补做，' : ''}${r.score} 星，第 ${r.rank} 名` : half ? `做到第 ${half.rounds.length} 轮` : dayAt === now ? '还没做' : '还没做，现在做算补做');
+    $('dayText').hidden = $('dayCopy').hidden = !r;
+    $('dayText').value = r ? dayText(r) : '';
+    $('dayCopy').textContent = '复制成绩';
+    $('dayGo').textContent = half ? '接着做' : r ? '再玩一遍' : '开始';
+    $('dayGo').classList.toggle('primary', !r);
+    $('dayCopy').classList.toggle('primary', !!r);
+    $('dayGo').dataset.sure = '';
+  }
+  $('dayOpen').addEventListener('click', () => openDays(today()));
+  $('days').addEventListener('click', e => {
+    const b = e.target.closest('[data-day]');
+    if (!b) return;
+    dayAt = b.dataset.day;
+    renderDays();
+    $('days').querySelector(`[data-day="${dayAt}"]`).focus({ preventScroll: true });
+  });
+  $('dayBack').addEventListener('click', () => $('day').close());
+  $('dayGo').addEventListener('click', () => {
+    const other = heldIn('day');
+    if (other && other.seed !== dayAt && !ended(other) && !dayDone(other.seed) && !$('dayGo').dataset.sure) {
+      $('dayGo').dataset.sure = '1';
+      $('dayGo').textContent = '再点一次开始';
+      $('dayNote').textContent = `${XZDaily.label(other.seed)}的题做到一半。先做这一题，那一题就得从头来`;
+      return settle();
+    }
+    $('day').close();
+    playDay(dayAt);
+  });
+  $('dayCopy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('dayText').value);
+      $('dayCopy').textContent = '已复制';
+    } catch {
+      $('dayText').focus();
+      $('dayText').select();
+      $('dayNote').textContent = '没能自动复制，请长按下面的文字复制';
+    }
+  });
 
   /* ---- 示范局 ----
      正在进行的牌局先放在 shelf，看完原样放回。示范局自己不存档，也不改动任何牌局。 */
@@ -935,7 +1108,7 @@
   }
 
   /* 从首页进来、也没有存着的牌局，看完可以直接开一局而不覆盖什么 */
-  const newcomer = () => shelf.page === 'home' && !shelf.game && !load();
+  const newcomer = () => shelf.page === 'home' && !shelf.game && !load('main') && !load('day');
   const otherPath = () => [1, 3].find(p => !watched[p]);
   function renderDemoResult() {
     const { path } = game.demo;
@@ -1024,11 +1197,15 @@
 
   /* 主按钮。seq 取自按钮渲染时的动作序号，过期的点击不生效。 */
   function advance(seq) {
-    if (page === 'home') return !linkUsed && farLetter ? openLetter() : beginNew('solo');
+    if (page === 'home') {
+      if (linkUsed || !(farLetter || linkDay)) return beginNew('solo');
+      return farLetter ? openLetter() : dayDone(linkDay) ? openDays(linkDay) : playDay(linkDay);
+    }
     if (game.demo) return demoNext(seq, false);
     const at = G.stage(game);
-    if (at === 'sent') return sendLetter();
-    if (at === 'final' && far()) return game.far.hands.length === 1 ? sendLetter() : beginFar();
+    if (at === 'sent') return sendOut();
+    if (at === 'final' && far()) return game.far.hands.length === 1 ? sendOut() : beginFar();
+    if (at === 'final' && daily()) return sendOut();
     if (at === 'final') return begin(game.mode, freshSeed(game.mode, game.level), game.level, null, game.rush);
     if (page === 'result') {
       if (!act({ type: 'next' }, seq).ok) return;
@@ -1059,13 +1236,14 @@
 
   function second(seq) {
     if (page === 'home') {
-      if (linkUsed || !farLetter) return beginNew('duo');
+      if (linkUsed || !(farLetter || linkDay)) return beginNew('duo');
       linkUsed = true;
       render();
       return settle();
     }
     if (game.demo) return demoNext(seq, true);
     if (G.stage(game) === 'sent' || (G.stage(game) === 'final' && far())) return game.far.hands.length === 1 ? beginFar() : goHome();
+    if (G.stage(game) === 'final' && daily()) return goHome();
     if (G.stage(game) === 'final') return begin(game.mode, game.seed, game.level, null, game.rush);
     if (rushing || G.canRush(game)) {
       rushing = !rushing;
@@ -1156,7 +1334,11 @@
     render();
     $('previewPick').textContent = '';
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) cover(); else pace(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return cover();
+    if (page === 'home') render();   // 可能已经过了零点
+    pace();
+  });
   window.addEventListener('pagehide', cover);
 
   $('grid').addEventListener('click', e => {
@@ -1235,7 +1417,7 @@
     if (now().round) showSealed();
   });
   $('sealedGo').addEventListener('click', () => $('sealed').close());
-  for (const id of ['sealed', 'confirm', 'menu', 'ways']) $(id).addEventListener('close', settle);
+  for (const id of ['sealed', 'confirm', 'menu', 'ways', 'day']) $(id).addEventListener('close', settle);
   for (const id of ['sealed', 'confirm', 'menu', 'preview']) $(id).addEventListener('close', pace);
 
   /* 链接只含种子和难度。剪贴板用不了时，把链接显示出来供长按复制。 */
@@ -1248,9 +1430,9 @@
     }
     if (e.target.closest('[data-why]')) return showWhys(!whys);
     if (e.target.closest('[data-album]')) return openAlbum();
-    if (e.target.id === 'farSend') return navigator.share({ text: farText() }).catch(() => { /* 取消了 */ });
+    if (e.target.id === 'farSend') return navigator.share({ text: outText() }).catch(() => { /* 取消了 */ });
     if (e.target.id !== 'share') return;
-    const url = `${location.href.split(/[?#]/)[0]}?seed=${encodeURIComponent(game.seed)}&${pair() ? 'mode=pair' : `level=${game.level}${game.rush ? '&rush=1' : ''}`}`;
+    const url = `${base()}?seed=${encodeURIComponent(game.seed)}&${pair() ? 'mode=pair' : `level=${game.level}${game.rush ? '&rush=1' : ''}`}`;
     try {
       await navigator.clipboard.writeText(url);
       e.target.textContent = '已复制，去粘贴给朋友';
@@ -1273,12 +1455,13 @@
   $('menuOpen').addEventListener('click', () => {
     const demo = !!game.demo;
     $('menuDemo').hidden = demo;
-    $('menuAgain').hidden = demo || (far() && !XZPair.hosting(game));   // 看过朋友的选图就不能重选
+    $('menuAgain').hidden = demo || (far() && !XZPair.hosting(game))   // 看过朋友的选图就不能重选
+      || (daily() && !dayDone(game.seed));   // 每日一题头一次的成绩算数，不能中途重来
     $('menuBack').textContent = demo ? '继续看示范' : '继续玩';
     $('menuHome').textContent = demo && shelf.page !== 'home' ? '退出示范，回到牌局' : '回首页';
     $('menuLevel').hidden = demo || pair();
     $('menuRules').innerHTML = ruleList();
-    $('menuLevel').textContent = `难度${XZAI.LEVELS[game.level].name}：${XZAI.LEVELS[game.level].note}`;
+    $('menuLevel').textContent = `${daily() ? `${XZDaily.label(game.seed)}的每日一题${dayDone(game.seed) ? '，成绩已经记过' : '，走完这一遍就记成绩'}。` : ''}难度${XZAI.LEVELS[game.level].name}：${XZAI.LEVELS[game.level].note}`;
     $('menuAgain').textContent = '这一局从头再来';
     $('menuAgain').dataset.sure = '';
     showPrefs();
@@ -1312,30 +1495,23 @@
     goHome();
   });
   function goHome() {
-    if (ousted) game = null;   // 首页改为接着另一个页面存下的进度
+    if (ousted[slotOf(game)]) delete kept[slotOf(game)];   // 首页改为接着另一个页面存下的进度
     page = 'home';
     veiled = true;
     aim = notice = null;
     render();
     settle();
   }
-  $('resume').addEventListener('click', () => {
-    if (!game) {
-      game = load()?.game || null;
-      ousted = false;
-    }
-    if (!game) return render();
-    enter();
-    if (ended(game)) page = 'result';
-    render();
-  });
+  $('resume').addEventListener('click', () => resume('main'));
 
   /* 刷新后直接回到最后一次有效动作；从另一个种子链接进来则先停在首页 */
-  const saved = load();
-  if (saved && saved.link === link) {
-    game = saved.game;
+  let lastDay = false;
+  try { lastDay = localStorage.getItem(LAST) === 'day'; } catch { /* 先看平常的牌局 */ }
+  const saved = (lastDay ? ['day', 'main'] : ['main', 'day']).map(load).find(x => x?.link === link);
+  if (saved) {
+    game = kept[slotOf(saved.game)] = saved.game;
     linkUsed = true;
-    level = game.level;
+    if (!daily()) level = game.level;
     enter();
     if (ended(game)) page = 'result';
   }

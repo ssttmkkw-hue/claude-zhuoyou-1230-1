@@ -26,8 +26,9 @@
       <p class="soft" id="invite" hidden></p>
       <div class="levelbox"><div class="levels" id="levels" role="group" aria-label="对手难度"></div><p class="soft" id="levelNote" role="status"></p></div>
       <p class="warnline" id="noSave" hidden>浏览器不让保存进度，本局无法续玩。请不要刷新页面。</p>
+      <button type="button" id="dayOpen"></button>
       <button type="button" id="resume" hidden></button>
-      <div class="links"><button type="button" class="quiet" id="demoOpen">第一次玩？看示范</button><button type="button" class="quiet" id="albumOpen"></button><button type="button" class="quiet" id="rushPref"></button></div>
+      <div class="links"><button type="button" class="quiet" id="demoOpen"></button><button type="button" class="quiet" id="albumOpen"></button><button type="button" class="quiet" id="rushPref"></button></div>
     </section>
     <section class="gate" id="gate" hidden></section>
     <div class="grid" id="grid" role="group" aria-label="九张图" hidden></div>
@@ -95,6 +96,15 @@
   <div class="row"><button type="button" id="waysBack">返回</button></div>
 </dialog>
 
+<dialog id="day" aria-labelledby="dayTitle">
+  <h2 id="dayTitle">每日一题</h2>
+  <p class="soft" id="dayRule"></p>
+  <div class="days" id="days" role="group" aria-label="选哪一天"></div>
+  <p id="dayNote" role="status"></p>
+  <textarea class="card-text" id="dayText" readonly rows="8" aria-label="可以发给朋友的成绩" hidden></textarea>
+  <div class="row"><button type="button" id="dayBack">返回</button><button type="button" id="dayCopy" hidden>复制成绩</button><button type="button" class="primary" id="dayGo"></button></div>
+</dialog>
+
 <dialog id="album" aria-labelledby="albumTitle">
   <div class="sheet">
     <div class="bar"><h2 id="albumTitle">我的图鉴 <b id="albumCount"></b></h2><button type="button" id="albumClose" aria-label="关闭图鉴">✕</button></div>
@@ -104,6 +114,15 @@
       <h2>战绩</h2>
       <ul class="albumrows" id="albumRows"></ul>
       <p class="note">只存在这部手机的浏览器里。同一题重玩只记第一次。</p>
+      <h2>备份与合并</h2>
+      <p class="note">换手机或换浏览器时，把备份文字带过去，和那边的记录合到一起。</p>
+      <div class="share">
+        <button type="button" id="backupCopy">复制备份文字</button>
+        <button type="button" id="backupOpen" aria-expanded="false">贴入备份文字</button>
+        <textarea id="backupText" rows="4" aria-label="备份文字" spellcheck="false" autocomplete="off" hidden></textarea>
+        <button type="button" id="backupMerge" hidden>合并到这部手机</button>
+        <p id="backupNote" role="status"></p>
+      </div>
       <button type="button" class="quiet" id="albumClear"></button>
     </div>
   </div>
@@ -121,6 +140,7 @@
 <script src="js/deal.js"></script>
 <script src="js/game.js"></script>
 <script src="js/pair.js"></script>
+<script src="js/daily.js"></script>
 <script src="js/record.js"></script>
 <script src="js/demo.js"></script>
 <script src="js/app.js"></script>

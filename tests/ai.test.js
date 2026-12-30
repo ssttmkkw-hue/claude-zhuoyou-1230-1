@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 for (const f of ['rules', 'scenes', 'scenes2', 'scenes3']) require(`../js/${f}.js`);
-const { judge, opposites } = require('../tools/vet.js');
+const { judge, opposites, yields } = require('../tools/vet.js');
 const { XZRules, XZScenes, XZFeatures, XZWords, XZRoutes, XZBooks, XZAI, XZDeal } = globalThis;
 const { MAX_PICKS, sealRound, pointCard, seatView } = XZRules;
 const IDS = Object.keys(XZScenes);
@@ -108,6 +108,13 @@ test('收录的路线：四题四词，正好用完一册三十六张图，每�
       assert.ok(opposites(t.cards).length);
       assert.deepEqual(judge(t.word, t.cards), [], `${t.word} ${t.cards}`);
     }
+  }
+});
+
+test('第三册每题都不难得星：只认物件的替身每轮五星以上，大致看得懂的六星以上', () => {
+  for (const t of XZBooks[2].routes.flat()) {
+    const y = yields(t.word, t.cards, 60);
+    assert.ok(y.plain >= 5 && y.rough >= 6, `${t.word} ${t.cards} ${y.plain} ${y.rough}`);
   }
 });
 

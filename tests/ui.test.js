@@ -1359,7 +1359,8 @@ test('异地链接残缺时说明并照常可玩；先玩别的；战绩可清�
 
 for (const [w, h] of [[320, 568], [390, 844]]) {
   test(`${w}×${h}：抢先一次：开关、取消、抢指、刷新、链接都带上`, async () => {
-    const p = await openPage(w, h, { seed: '', start: null });
+    const played = 'try { if (!localStorage.getItem("xinzhao-book")) localStorage.setItem("xinzhao-book", JSON.stringify({ games: [{ key: "a", kind: "solo", level: "easy", score: 9, won: 0 }], album: {} })) } catch {}';
+    const p = await openPage(w, h, { seed: '', start: null, before: played });
     assert.match(await p.text('#rushPref'), /关$/);
     await p.tap('#rushPref'); await p.settle();
     assert.match(await p.text('#rushPref'), /开$/);
@@ -1452,6 +1453,192 @@ test('结算：理由默认收起、展开后下一轮还记得；第二轮起�
     await p.tap('#action'); await p.settle();
   }
   await p.close();
+});
+
+/* 把手机日历拨到某天中午，刷新前可以再拨。剪贴板换成记下内容的替身，window.copied === null 表示用不了。 */
+const onDay = (day, broken) => `(() => {
+  const Real = Date;
+  if (!localStorage.getItem('test-day')) localStorage.setItem('test-day', '${day}T12:00:00');
+  const off = () => new Real(localStorage.getItem('test-day')) - Real.now() + performance.now();
+  window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + off()); } static now() { return Real.now() + off(); } };
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { if (${!!broken}) throw 1; window.copied = t; } } });
+})()`;
+const cardsOf = p => p.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card).join()');
+
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：每日一题：走完记成绩、复制、刷新、不能中途重来、不碰平常的牌局`, async () => {
+    const p = await openPage(w, h, { seed: '', start: null, before: onDay('2027-01-02') });
+    const audit = async () => { assert.deepEqual(await p.js(AUDIT), []); assert.deepEqual(await p.js(FITS), []); };
+    assert.equal(await p.text('#dayOpen'), '每日一题，1月2日');
+    await audit();
+    /* 先开一局平常的，做到一半 */
+    await p.tap('#action'); await p.settle();
+    await p.tap(card(3));
+    const plain = await cardsOf(p);
+    await p.tap('#menuOpen'); await p.settle(); await p.tap('#menuHome'); await p.settle();
+    await audit();
+    assert.equal(await p.js('document.getElementById("home").scrollHeight <= document.getElementById("home").clientHeight + 1'), true, '首页一屏放得下');
+    await p.shot('100-home-day');
+    await p.tap('#dayOpen'); await p.settle();
+    assert.equal(await p.js('document.querySelectorAll("#days button").length'), 4, '从第 1 期到今天');
+    assert.match(await p.text('#dayNote'), /1月2日，第 4 期。还没做$/);
+    await audit();
+    await p.shot('101-days-new');
+    await p.tap('#dayGo'); await p.settle();
+    assert.notEqual(await cardsOf(p), plain);
+    await p.tap('#menuOpen'); await p.settle();
+    assert.equal(await p.js('document.getElementById("menuAgain").hidden'), true, '头一遍不能从头再来');
+    assert.match(await p.text('#menuLevel'), /1月2日的每日一题，走完这一遍就记成绩/);
+    await audit();
+    await p.tap('#menuBack'); await p.settle();
+    await pickAndLock(p, 1, 5);
+    await p.tap('#sealedGo'); await p.settle();
+    await finishRound(p);
+    await p.tap('#action'); await p.settle();
+    const second = await cardsOf(p);
+    await p.reload(); await p.settle();
+    assert.equal(await cardsOf(p), second, '刷新后回到刚才玩的每日一题');
+    /* 回去玩平常那局，再回来接着做 */
+    await p.tap('#menuOpen'); await p.settle(); await p.tap('#menuHome'); await p.settle();
+    assert.equal(await p.text('#dayOpen'), '接着做今天的题（第 2 轮）');
+    await p.tap('#resume'); await p.settle();
+    assert.deepEqual([await cardsOf(p), await p.picked()], [plain, '3']);
+    await p.reload(); await p.settle();
+    assert.equal(await cardsOf(p), plain, '刷新后回到最后玩的那局');
+    await p.tap('#menuOpen'); await p.settle(); await p.tap('#menuHome'); await p.settle();
+    await p.tap('#dayOpen'); await p.settle();
+    assert.equal(await p.text('#dayGo'), '接着做');
+    await p.tap('#dayGo'); await p.settle();
+    assert.equal(await cardsOf(p), second);
+    for (let n = 2; n <= 4; n++) {
+      await pickAndLock(p, 2, 4, 7);
+      await p.tap('#sealedGo'); await p.settle();
+      await finishRound(p);
+      await p.tap('#action'); await p.settle();
+    }
+    await audit();
+    assert.deepEqual([await p.text('#second'), await p.text('#action')], ['回首页', '复制成绩']);
+    const total = Number((await p.text('#hint')).match(/(\d+) 星/)[1]);
+    await p.shot('102-day-final');
+    await p.tap('#action'); await p.settle();
+    const copied = await p.js('window.copied');
+    assert.match(copied, new RegExp(`1月2日，每日一题第 4 期\\n${total} 星，四席里第 [1-4] 名`));
+    assert.match(copied, /\?day=20270102$/);
+    assert.match(await p.text('#hint'), /已复制/);
+    await p.tap('#second'); await p.settle();
+    assert.match(await p.text('#dayOpen'), new RegExp(`今天的题：${total} 星，第`));
+    assert.equal(await p.js('document.getElementById("resume").hidden'), false, '平常的牌局还在');
+    await audit();
+    assert.equal(await p.js('document.getElementById("home").scrollHeight <= document.getElementById("home").clientHeight + 1'), true);
+    assert.equal(await p.js('new Set([...document.querySelectorAll(".links button")].map(b => b.offsetTop)).size'), 1, '三个链接排成一行');
+    await p.shot('103-home-done');
+    /* 再玩一遍不改成绩 */
+    await p.tap('#dayOpen'); await p.settle();
+    await audit();
+    await p.shot('104-days-done');
+    await p.tap('#dayGo'); await p.settle();
+    await p.tap('#menuOpen'); await p.settle();
+    assert.equal(await p.js('document.getElementById("menuAgain").hidden'), false);
+    await p.tap('#menuBack'); await p.settle();
+    for (let n = 1; n <= 4; n++) {
+      await pickAndLock(p, 9);
+      await p.tap('#sealedGo'); await p.settle();
+      await finishRound(p);
+      await p.tap('#action'); await p.settle();
+    }
+    assert.match(await p.text('.daybox'), new RegExp(`成绩按第一次算：${total} 星`));
+    await p.tap('#action'); await p.settle();
+    assert.equal(await p.js('window.copied'), copied);
+    /* 第二天 */
+    await p.js('localStorage.setItem("test-day", "2027-01-03T12:00:00")');
+    await p.tap('#second'); await p.settle();
+    assert.equal(await p.text('#dayOpen'), '每日一题，1月3日');
+    await p.close();
+  });
+}
+
+test('每日一题：补做前几天、换题要再点一次、连续天数；朋友发来的链接同一局；复制不了时可手动', async () => {
+  const p = await openPage(390, 844, { seed: '', start: null, before: onDay('2027-01-20', true) });
+  await p.tap('#dayOpen'); await p.settle();
+  assert.equal(await p.js('document.querySelectorAll("#days button").length'), 10);
+  await p.tap('#dayGo'); await p.settle();
+  const today = await cardsOf(p);
+  await p.tap(card(1));
+  await p.tap('#menuOpen'); await p.settle(); await p.tap('#menuHome'); await p.settle();
+  await p.tap('#dayOpen'); await p.settle();
+  await p.tap('[data-day="d20270118"]');
+  assert.match(await p.text('#dayNote'), /现在做算补做/);
+  await p.tap('#dayGo'); await p.settle();
+  assert.equal(await p.isOpen('day'), true, '另一天做到一半，要再点一次');
+  assert.match(await p.text('#dayNote'), /1月20日的题做到一半/);
+  assert.deepEqual(await p.js(AUDIT), []);
+  await p.shot('105-days-swap');
+  await p.tap('#dayGo'); await p.settle();
+  assert.notEqual(await cardsOf(p), today);
+  await p.close();
+
+  /* 朋友发来今天的题 */
+  const q = await openPage(320, 568, { seed: '', query: '&day=20270120', start: null, before: onDay('2027-01-20', true) });
+  assert.match(await q.text('#invite'), /朋友发来1月20日的每日一题/);
+  assert.equal(await q.text('#action'), '做这一题');
+  assert.deepEqual(await q.js(AUDIT), []);
+  await q.shot('106-day-invite');
+  await q.tap('#action'); await q.settle();
+  assert.equal(await cardsOf(q), today);
+  for (let n = 1; n <= 4; n++) {
+    await pickAndLock(q, 1, 6);
+    await q.tap('#sealedGo'); await q.settle();
+    await finishRound(q);
+    await q.tap('#action'); await q.settle();
+  }
+  await q.tap('#action'); await q.settle();
+  assert.match(await q.text('#hint'), /没能自动复制/);
+  assert.equal(await q.js('document.activeElement.id'), 'shareUrl');
+  await q.reload(); await q.settle();
+  assert.equal(await q.text('#action'), '复制成绩', '刷新后还在成绩页');
+  await q.close();
+
+  /* 未来的、写错的日期 */
+  for (const day of ['20270125', '20261201', 'abc']) {
+    const x = await openPage(390, 844, { seed: '', query: `&day=${day}`, start: null, before: onDay('2027-01-20') });
+    assert.match(await x.text('#invite'), /还没到，或者链接写错了/);
+    assert.equal(await x.text('#action'), '一个人玩');
+    await x.close();
+  }
+});
+
+test('备份与合并：复制、贴到另一个浏览器、残缺的说明、再贴一次不重复', async () => {
+  const book = '{"games":[{"key":"solo|hard|1","kind":"solo","level":"hard","score":20,"won":1}],"album":{"p03":["归途"],"p80":["邻居"]}}';
+  const p = await openPage(390, 844, { seed: '', start: null, before: `${onDay('2027-01-20')};localStorage.setItem('xinzhao-book', ${JSON.stringify(book)})` });
+  await p.tap('#albumOpen'); await p.settle();
+  await p.js('document.getElementById("backupCopy").scrollIntoView({ block: "center" })');
+  await p.tap('#backupCopy'); await p.settle();
+  const text = await p.js('window.copied');
+  assert.match(text, /^XZ1\./);
+  assert.match(await p.text('#backupNote'), /已复制/);
+  await p.close();
+  const q = await openPage(320, 568, { seed: '', start: null, before: onDay('2027-01-20', true) });
+  await q.tap('#albumOpen'); await q.settle();
+  const merge = async value => {
+    await q.js('document.getElementById("backupOpen").scrollIntoView({ block: "center" })');
+    await q.tap('#backupOpen'); await q.settle();
+    await q.js(`document.getElementById("backupText").value = ${JSON.stringify(value)}; document.getElementById("backupMerge").scrollIntoView({ block: "center" })`);
+    await q.tap('#backupMerge'); await q.settle();
+    return q.text('#backupNote');
+  };
+  assert.match(await merge(text.slice(0, -9)), /不完整/);
+  await q.shot('107-backup-bad');
+  assert.equal(await merge(`备份 ${text}`), '合并好了：多了 1 局，图鉴新收 2 张');
+  assert.equal(await q.js('document.querySelectorAll("#albumGrid button").length'), 2);
+  await q.shot('108-backup-done');
+  assert.match(await merge(text), /这里都有了/);
+  await q.tap('#backupCopy'); await q.settle();
+  assert.equal(await q.js('document.getElementById("backupText").value'), text, '复制不了时给出原文');
+  await q.tap('#albumClose'); await q.settle();
+  assert.match(await q.text('#albumOpen'), /2 \/ 108/);
+  await q.reload(); await q.settle();
+  assert.match(await q.text('#albumOpen'), /2 \/ 108/);
+  await q.close();
 });
 
 /* 每一份都要查自己跑过的页面 */
