@@ -1649,6 +1649,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     await p.tap('#themeOpen'); await p.settle();
     assert.deepEqual(await p.js(AUDIT), []);
     assert.equal(await p.js('document.querySelectorAll("#themeList button").length'), 5);
+    assert.ok(await p.js('(() => { const b = document.querySelector("#themeList b"), r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().left < innerWidth / 2; })()'), '打勾后主题名仍靠左');
     await p.shot('110-themes');
     await p.tap('[data-theme="2"]'); await p.settle();
     assert.equal(await p.text('#themeOpen'), '主题：奇遇');
@@ -1676,14 +1677,67 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     }
     assert.equal(new Set(seen).size, 36);
     assert.ok(await p.js(`${JSON.stringify(words)}.every(w => XZThemes[2].words.includes(w))`), words.join());
+    assert.deepEqual(await p.js(AUDIT), []);
+    assert.match(await p.text('.filed'), /“奇遇”对上 \d \/ 9 个词/);
+    await p.js('document.querySelector(".filed").scrollIntoView({ block: "center" })');
+    await p.shot('114-filed-theme');
+    await p.tap('.filed'); await p.settle();
+    assert.equal(await p.text('#albumTabs [aria-pressed=true]'), '奇遇', '直接翻到这个主题');
+    assert.match(await p.text('#albumRows'), /一个人玩，标准1 局/);
+    await p.tap('#albumClose'); await p.settle();
     await p.tap('#action'); await p.settle();
-    assert.match(await wordsOf(), /^t3-/, '换题再来');
+    assert.match(await wordsOf(), /^t3b-/, '换题再来');
     assert.ok(!words.includes(await p.text('#word')), '没有马上碰到刚玩过的词');
     await p.tap('#menuOpen'); await p.settle(); await p.tap('#menuHome'); await p.settle();
     await p.tap('#themeOpen'); await p.settle();
     await p.tap('[data-theme="-1"]'); await p.settle();
     await p.tap('#action'); await p.settle();
     assert.match(await wordsOf(), /^(1b|2b|3)-/);
+    await p.close();
+  });
+}
+
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：图鉴按主题翻看：各词收了几张、这类词的战绩；挑主题时看得到进度；清空后归零`, async () => {
+    const game = (seed, score, won) => ({ key: `solo|normal|${seed}`, kind: 'solo', level: 'normal', score, won });
+    const heart = '离开 勇气 寂静 选择 回忆 变化 力量 开始 遗忘'.split(' ');
+    const book = { games: [game('t3-1', 20, 1), game('t3b-1', 30, 0), game('1b-1', 40, 1)],
+      album: { p03: ['冒险', '归途'], p05: ['冒险'], p80: ['好奇'], ...Object.fromEntries(heart.map((x, i) => [`p${40 + i}`, [x]])) } };
+    const p = await openPage(w, h, { seed: '', start: null, before: `if (!localStorage.getItem('xinzhao-book')) localStorage.setItem('xinzhao-book', ${JSON.stringify(JSON.stringify(book))})` });
+    const heads = () => p.js('[...document.querySelectorAll("#albumGrid h3")].map(e => e.textContent)');
+    const fits = () => p.js('[...document.querySelectorAll("#albumTabs button")].every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44 && b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth) && document.getElementById("albumBody").scrollWidth <= document.getElementById("albumBody").clientWidth');
+    await p.tap('#themeOpen'); await p.settle();
+    assert.deepEqual(await p.js(AUDIT), []);
+    assert.equal(await p.text('[data-theme="2"] i'), '对上过 2 个词');
+    assert.equal(await p.text('[data-theme="3"] i'), '九个词都对上过');
+    assert.equal(await p.js('document.querySelectorAll("#themeList i").length'), 3, '不限和一个都没对上的不写');
+    await p.shot('115-themes-met');
+    await p.tap('#themesBack'); await p.settle();
+    await p.tap('#albumOpen'); await p.settle();
+    assert.equal(await p.text('#albumTabs [aria-pressed=true]'), '全部');
+    assert.match(await p.text('#albumRows'), /标准3 局。得第一 2 次，最高 40 星/);
+    assert.equal(await fits(), true);
+    await p.tap('[data-shelf="2"]'); await p.settle();
+    assert.deepEqual(await heads(), ['冒险2 张', '好奇1 张', '还没对上']);
+    assert.match(await p.text('#albumGrid .note'), /九个词对上了 2 个/);
+    assert.match(await p.text('#albumGrid .rest'), /梦境、迷路/);
+    assert.equal(await p.text('#albumRecord'), '“奇遇”的战绩');
+    assert.match(await p.text('#albumRows'), /标准2 局。得第一 1 次，最高 30 星/, '新旧两种种子都算');
+    assert.equal(await fits(), true);
+    await p.tap('#albumGrid [data-leaf="p03"]'); await p.settle();
+    assert.match(await p.text('#albumNote'), /对上过：冒险、归途/);
+    await p.shot('116-shelf');
+    await p.tap('[data-shelf="3"]'); await p.settle();
+    assert.match(await p.text('#albumGrid .note'), /全都对上过/);
+    assert.match(await p.text('#albumRows'), /还没有走完这个主题的牌局/);
+    assert.equal(await fits(), true);
+    await p.shot('117-shelf-full');
+    await p.js('document.getElementById("albumClear").scrollIntoView()');
+    await p.tap('#albumClear'); await p.settle(); await p.tap('#albumClear'); await p.settle();
+    await p.tap('#albumOpen'); await p.settle();
+    await p.tap('[data-shelf="3"]'); await p.settle();
+    assert.deepEqual(await heads(), ['还没对上']);
+    assert.equal(await fits(), true);
     await p.close();
   });
 }

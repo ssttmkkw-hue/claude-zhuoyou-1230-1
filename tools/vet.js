@@ -2,6 +2,7 @@
    运行：node tools/vet.js   每组列出几条推荐路线，选定后抄进 js/data.js
    node tools/vet.js 3 只重筛第三册，node tools/vet.js 0 2 只重筛第 2 组词（从 0 数起）。
    除了合格，还要求好得星（见 yields），免得有的词怎么选都落空，所以慢，一组约五分钟。
+   node tools/vet.js t3 给第 3 个主题单独配九宫格：每册三个词，除好得星外还要求和对手差距适中（见 even），后面可再写第几册。
    前两册最早的路线（XZRoutes 前 24 条）没有这一条要求，留着给旧链接用。
    judge、yields 也供测试复核已收录的题组。 */
 'use strict';
@@ -39,7 +40,7 @@ function judge(word, cards, seeds = SEEDS) {
   return bad;
 }
 
-/* 这一题好不好得星：两种替身各选四张、由稳到险地指，平均每轮得几星。
+/* 这一题好不好得星：两种替身各选四张、由稳到险地指，平均每轮得几星；lag 是最强的对手平均每轮比替身多几星。
    plain 只认点题的物件，rough 大致看得出三组标注。对手与正式局的标准档相同。 */
 function yields(word, cards, seeds = SEEDS) {
   const things = XZWords.find(w => w.word === word).links.thing;
@@ -48,7 +49,7 @@ function yields(word, cards, seeds = SEEDS) {
     plain: (i, c) => F[c].thing.filter(t => things.includes(t)).length + luck(i, c) * .5,
     rough: (i, c) => XZAI.common(word, c) + luck(i, c) * 5
   };
-  const sum = { plain: 0, rough: 0 };
+  const sum = { plain: 0, rough: 0 }, led = { plain: [0, 0, 0], rough: [0, 0, 0] };
   for (let i = 0; i < seeds; i++) {
     const rivals = [1, 2, 3].map(seat => XZAI.choosePicks({ word, cards, seat, seed: `yield${i}` }));
     for (const k in eyes) {
@@ -58,10 +59,12 @@ function yields(word, cards, seeds = SEEDS) {
         const card = round.turn ? XZAI.choosePoint(R.seatView(round, round.turn)) : mine.find(c => !round.revealed.includes(c));
         round = R.pointCard(round, round.turn, card).state;
       }
-      sum[k] += R.scores(round)[0].total / seeds;
+      const each = R.scores(round).map(r => r.total);
+      sum[k] += each[0] / seeds;
+      led[k].forEach((_, r) => { led[k][r] += (each[r + 1] - each[0]) / seeds; });
     }
   }
-  return sum;
+  return { ...sum, lag: { plain: Math.max(...led.plain), rough: Math.max(...led.rough) } };
 }
 /* 离好得星还差多少，够了为零。门槛定在前两册各词的常见水平附近。 */
 const FAIR = { plain: 5.5, rough: 7 };
@@ -69,55 +72,94 @@ function short(word, cards, seeds) {
   const y = yields(word, cards, seeds);
   return Math.max(0, FAIR.plain - y.plain) + 1.5 * Math.max(0, FAIR.rough - y.rough);
 }
+/* 主题局再多一条：最强的对手领先替身多少，要落在这个范围里，太难太容易都不好。
+   范围取自“人与人”“日子”“心事”三类的平均水平。 */
+const EVEN = { plain: [-.4, .8], rough: [-1.6, -.6] };
+const off = (x, [low, high]) => Math.max(0, low - x, x - high);
+function even(word, cards, seeds) {
+  const { plain, rough, lag } = yields(word, cards, seeds);
+  return Math.max(0, FAIR.plain - plain) + 1.5 * Math.max(0, FAIR.rough - rough)
+    + .7 * off(lag.plain, EVEN.plain) + off(lag.rough, EVEN.rough);
+}
+/* 怎么配都达不到上面这条的词，沿用各册调平后的九宫格，只给同册的另外两个词配 */
+const HARD = ['好奇'];
 module.exports = { judge, opposites, yields };
 
 /* 随机换图爬山：每次交换两个词的一张图，只要总问题不增加就接受。
-   还计较好不好得星，前半程偶尔容忍变差，免得卡住；不达标也返回，由分数排先后。 */
-function search(words, pool, random) {
+   还计较好不好得星，前半程偶尔容忍变差，免得卡住；不达标也返回，由分数排先后。
+   词比 pool.length / 9 少时，剩下的图不用。 */
+function search(words, pool, random, taste = short) {
   const memo = new Map(), steps = 2500;
   const cost = (w, cards) => {
     const key = w + cards.slice().sort().join('');
-    if (!memo.has(key)) memo.set(key, judge(w, cards, 20).length * 4 + short(w, cards, 16));
+    if (!memo.has(key)) memo.set(key, judge(w, cards, 20).length * 4 + taste(w, cards, 16));
     return memo.get(key);
   };
   const ids = pool.map(id => [random(), id]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  const grids = words.map((_, i) => ids.slice(i * 9, i * 9 + 9));
-  let costs = grids.map((g, i) => cost(words[i], g));
+  const size = pool.length / 9, grids = Array.from({ length: size }, (_, i) => ids.slice(i * 9, i * 9 + 9));
+  const price = i => words[i] ? cost(words[i], grids[i]) : 0;
+  let costs = grids.map((_, i) => price(i));
   const at = n => Math.floor(random() * n);
-  const sound = () => grids.every((g, i) => !judge(words[i], g).length);
+  const sound = () => words.every((w, i) => !judge(w, grids[i]).length);
   for (let k = 0; k < steps; k++) {
     if (!costs.some(Boolean) && sound()) break;
-    const a = at(4), b = (a + 1 + at(3)) % 4, x = at(9), y = at(9);
+    const a = at(size), b = (a + 1 + at(size - 1)) % size, x = at(9), y = at(9);
     const swap = () => { [grids[a][x], grids[b][y]] = [grids[b][y], grids[a][x]]; };
     swap();
     const next = costs.slice();
-    next[a] = cost(words[a], grids[a]); next[b] = cost(words[b], grids[b]);
+    next[a] = price(a); next[b] = price(b);
     const slack = k < steps / 2 ? random() * random() * .6 : 0;
     if (next[a] + next[b] <= costs[a] + costs[b] + slack) costs = next; else swap();
   }
-  return sound() ? Object.assign(grids.map(g => g.slice().sort()), { cost: costs.reduce((a, b) => a + b) }) : null;
+  return sound() ? Object.assign(words.map((_, i) => grids[i].slice().sort()), { cost: costs.reduce((a, b) => a + b) }) : null;
 }
 
+/* 找 want 条候选，再挑 count 条：同一个词在不同路线里的图越不一样越好 */
+function pick(words, pool, key, want, taste, most, count = 4) {
+  const found = [];
+  for (let seed = 0; found.length < want && seed < 60; seed++) {
+    let n = 0;
+    const r = search(words, pool, () => XZDeal.chance(`${key}.${seed}`, n++), taste);
+    if (r && most(r)) found.push(r);
+  }
+  const total = found.length;
+  const same = (p, q) => Math.max(...p.map((cards, i) => cards.filter(c => q[i].includes(c)).length));
+  const chosen = found.splice(0, 1);
+  while (chosen.length < count && found.length) {
+    const worst = r => Math.max(...chosen.map(c => same(c, r)));
+    found.sort((a, b) => worst(a) - worst(b));
+    chosen.push(found.shift());
+  }
+  return { chosen, total };
+}
+const row = (g, r) => `    [${g}, '${r.map(c => c.map(id => Number(id.slice(1))).sort((a, b) => a - b).map(n => String(n).padStart(2, '0')).join(' ')).join(' / ')}'],`;
+
 if (require.main === module) {
-  const names = XZWords.map(w => w.word), only = Number(process.argv[2]) || 0, group = process.argv[3];
-  for (let g = 0; g < names.length / 4; g++) {
-    const book = Math.floor(g / 3), pool = Object.keys(F).slice(book * 36, book * 36 + 36);
-    if ((only && only !== book + 1) || (group !== undefined && Number(group) !== g)) continue;
-    const words = names.slice(g * 4, g * 4 + 4), found = [];
-    for (let seed = 0; found.length < 6 && seed < 60; seed++) {
-      let n = 0;
-      const r = search(words, pool, () => XZDeal.chance(`route${g}.${seed}`, n++));
-      if (r && r.cost < 1.5) found.push(r);
+  const names = XZWords.map(w => w.word), group = process.argv[3], cardsOf = book => Object.keys(F).slice(book * 36, book * 36 + 36);
+  const theme = /^t([1-4])$/.exec(process.argv[2] || '')?.[1];
+  if (theme) {
+    for (let book = 0; book < 3; book++) {
+      if (group !== undefined && Number(group) !== book + 1) continue;
+      const words = globalThis.XZThemes[theme - 1].words.filter(w => names.slice(book * 12, book * 12 + 12).includes(w));
+      /* 搜的时候只试十几局，容易碰巧；挑的时候用两百局重算 */
+      const fair = names => r => r.every((c, i) => even(names[i], c, 200) < .9);
+      const fixed = words.find(w => HARD.includes(w)), rest = words.filter(w => w !== fixed);
+      const chosen = !fixed ? pick(words, cardsOf(book), `theme${theme}.${book}`, 8, even, fair(words)).chosen
+        : globalThis.XZBooks[book].tuned.flat().filter(t => t.word === fixed).flatMap(({ cards }, i) =>
+          pick(rest, cardsOf(book).filter(c => !cards.includes(c)), `theme${theme}.${book}.${i}`, 1, even, fair(rest), 1).chosen
+            .map(r => words.map(w => w === fixed ? cards : r[rest.indexOf(w)])));
+      console.log(`// ${words.join(' ')}`);
+      for (const r of chosen) console.log(row(book, r));
     }
-    /* 同一个词在不同路线里的图越不一样越好 */
-    const same = (p, q) => Math.max(...p.map((cards, i) => cards.filter(c => q[i].includes(c)).length));
-    const chosen = found.splice(0, 1);
-    while (chosen.length < 4 && found.length) {
-      const worst = r => Math.max(...chosen.map(c => same(c, r)));
-      found.sort((a, b) => worst(a) - worst(b));
-      chosen.push(found.shift());
+  } else {
+    const only = Number(process.argv[2]) || 0;
+    for (let g = 0; g < names.length / 4; g++) {
+      const book = Math.floor(g / 3);
+      if ((only && only !== book + 1) || (group !== undefined && Number(group) !== g)) continue;
+      const words = names.slice(g * 4, g * 4 + 4);
+      const { chosen, total } = pick(words, cardsOf(book), `route${g}`, 6, short, r => r.cost < 1.5);
+      console.log(`// ${words.join(' ')}：第 ${book + 1} 册，候选 ${total} 条`);
+      for (const r of chosen) console.log(row(g, r));
     }
-    console.log(`// ${words.join(' ')}：第 ${book + 1} 册，候选 ${found.length + chosen.length} 条`);
-    for (const r of chosen) console.log(`    [${g}, '${r.map(c => c.map(id => Number(id.slice(1))).sort((a, b) => a - b).map(n => String(n).padStart(2, '0')).join(' ')).join(' / ')}'],`);
   }
 }

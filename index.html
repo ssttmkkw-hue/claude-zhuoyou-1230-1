@@ -114,10 +114,11 @@
 <dialog id="album" aria-labelledby="albumTitle">
   <div class="sheet">
     <div class="bar"><h2 id="albumTitle">我的图鉴 <b id="albumCount"></b></h2><button type="button" id="albumClose" aria-label="关闭图鉴">✕</button></div>
+    <div class="tabs" id="albumTabs" role="group" aria-label="按主题翻看"></div>
     <p class="caption" id="albumNote" aria-live="polite"></p>
     <div class="albumbody" id="albumBody">
       <div class="albumgrid" id="albumGrid"></div>
-      <h2>战绩</h2>
+      <h2 id="albumRecord">战绩</h2>
       <ul class="albumrows" id="albumRows"></ul>
       <p class="note">只存在这部手机的浏览器里。同一题重玩只记第一次。</p>
       <h2>备份与合并</h2>

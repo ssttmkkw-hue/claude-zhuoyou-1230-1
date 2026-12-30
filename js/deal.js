@@ -23,8 +23,13 @@
     return (at - EPOCH) / DAY_MS;
   }
 
-  /* 种子写成“t1-数字”到“t4-数字”的是主题局，返回第几个主题（从 0 数起），不是则为 -1 */
-  const themeOf = seed => Number(/^t([1-4])-\d+$/.exec(seed)?.[1] || 0) - 1;
+  /* 种子写成“t1-数字”到“t4-数字”的是主题局，返回第几个主题（从 0 数起），不是则为 -1。
+     主题另配了九宫格的（见 XZThemes 的 grids），新局写成“t3b-数字”；原来的“t3-数字”仍用各册的九宫格，旧链接不变。 */
+  const themeOf = seed => {
+    const [, no, own] = /^t([1-4])(b?)-\d+$/.exec(seed) || [];
+    return no && (!own || root.XZThemes[no - 1].grids) ? no - 1 : -1;
+  };
+  const gridsOf = seed => /^t\db/.test(seed) ? root.XZThemes[themeOf(seed)].grids : root.XZBooks.map(b => b.tuned);
   /* 第几册（从 0 数起）。“1b-数字”“2b-数字”是前两册调平后的路线，“2-数字”是第二册原来的，“3-数字”是第三册，
      每日一题逐日轮换，其余都是第一册原来的，这样以前发出去的链接题目不变。主题局三册混用，返回 -1。 */
   const bookOf = seed => themeOf(seed) >= 0 ? -1 : dayNo(seed) !== null ? dayNo(seed) % 3 : Number(/^(?:([12])b|([23]))-\d+$/.exec(seed)?.slice(1).find(Boolean) || 1) - 1;
@@ -41,9 +46,9 @@
   }
   /* 主题局：从主题的九个词里凑四个，每个词挑一套已经预审过的九宫格，要求四套互不重图。
      按 key 打乱后逐个试，走不通就退回去换；key 相同则结果相同。 */
-  function gather(theme, key) {
-    const grids = root.XZBooks.flatMap(b => b.tuned.flat());
-    const words = shuffled(root.XZThemes[theme].words, key, 'theme')
+  function gather(seed, key) {
+    const grids = gridsOf(seed).flat(2);
+    const words = shuffled(root.XZThemes[themeOf(seed)].words, key, 'theme')
       .map(word => shuffled(grids.filter(t => t.word === word), key, 'grid'));
     const seek = (from, got) => {
       if (got.length === 4) return got;
@@ -61,30 +66,35 @@
   /* 一册题库的指纹。题库改过之后变化，旧存档作废；别的册的改动不影响它。 */
   function stampOf(seed, tag) {
     const theme = themeOf(seed);
-    if (theme >= 0) return chance(JSON.stringify([tag, root.XZThemes[theme].words, root.XZWords, root.XZFeatures, root.XZBooks.map(b => b.tuned)]));
+    if (theme >= 0) return chance(JSON.stringify([tag, root.XZThemes[theme].words, root.XZWords, root.XZFeatures, gridsOf(seed)]));
     const { words, cards } = root.XZBooks[bookOf(seed)], routes = routesOf(seed);
     return chance(JSON.stringify([tag, words, Object.fromEntries(cards.map(c => [c, root.XZFeatures[c]])), routes]));
   }
 
-  /* 新开一局的种子：各册轮流，用最久没玩过的一册，一样久就用上一局的下一册，头一局用第二册；再尽量避开最近几局用过的词。
+  /* 这些图最近见过多少：每往前一局折半，所以最久没见的总是最低。没记图号的旧记录，按那一册全见过算。 */
+  const seen = (recent, cards) => recent.reduce((sum, r, i) => {
+    const had = r.cards || root.XZBooks[bookOf(r.seed)]?.cards || [];
+    return sum + cards.filter(c => had.includes(c)).length / 2 ** i;
+  }, 0);
+
+  /* 新开一局的种子：用最近见得最少的一册，只玩“不限”时就是三册轮流；一样少就用上一局的下一册，头一局用第二册；再尽量避开最近几局用过的词。
      recent 从新到旧，每项 { seed, words, cards }；roll 给出随机数字；topicsOf 说出某个种子的四题。
-     指定主题时只有九个词，三册混用，就先避开上一局的词，再避开更早的词和上一局的图。 */
+     指定主题时只有九个词，三册混用，就先避开上一局的词，再避开更早的词和最近见过的图。 */
   function fresh(recent, roll, topicsOf, theme = -1) {
     if (theme >= 0) {
       const cost = topics => topics.reduce((sum, { word, cards }) => sum
         + recent.reduce((n, r, i) => n + (r.words.includes(word) ? (i ? 6 / i : 40) : 0), 0)
-        + cards.filter(c => recent[0]?.cards?.includes(c)).length, 0);
+        + seen(recent, cards), 0);
       let best = null, least = Infinity;
       for (let i = 0; i < 160 && (i < 40 || least >= 40); i++) {
-        const seed = `t${theme + 1}-${roll()}`, n = cost(topicsOf(seed));
+        const seed = `t${theme + 1}${root.XZThemes[theme].grids ? 'b' : ''}-${roll()}`, n = cost(topicsOf(seed));
         if (n < least) [best, least] = [seed, n];
       }
       return best;
     }
-    const played = recent.map(r => bookOf(r.seed)).filter(b => b >= 0);
-    const ago = book => played.includes(book) ? played.indexOf(book) : Infinity;
-    const all = root.XZBooks.length;
-    const book = root.XZBooks.map((_, i) => ((played[0] ?? 0) + 1 + i) % all).reduce((a, b) => ago(b) > ago(a) ? b : a);
+    const last = recent.map(r => bookOf(r.seed)).find(b => b >= 0) ?? 0, all = root.XZBooks.length;
+    const stale = root.XZBooks.map(b => seen(recent, b.cards));
+    const book = stale.map((_, i) => (last + 1 + i) % all).reduce((a, b) => stale[b] < stale[a] ? b : a);
     const used = recent.slice(0, RECALL).flatMap(r => r.words);
     let best = null, least = Infinity;
     for (let i = 0; i < 60 && least > 0; i++) {
@@ -105,7 +115,7 @@
     const order = theme >= 0 ? null : routes ? shuffled(routes, seed, 'route') : lineUp(seed);
     for (let n = 0; n < (order?.length || 4) * 20; n++) {
       const key = `${seed}.${n}`;
-      const topics = shuffled(order ? order[n % order.length] : gather(theme, key), key, 'order').map(({ word, cards }) =>
+      const topics = shuffled(order ? order[n % order.length] : gather(seed, key), key, 'order').map(({ word, cards }) =>
         ({ word, cards: shuffled(cards, key, 'place'), rivals: rivalsFor(word, cards, key, seats, level) }));
       if (topics.every(t => suits(Object.values(t.rivals)))) return topics;
     }

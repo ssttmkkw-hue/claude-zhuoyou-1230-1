@@ -1,5 +1,5 @@
 /* 平衡检查：让几种“替身玩家”各打若干局，看胜率、每轮得星和各词差异。
-   运行：node tools/balance.js [局数，默认 600] [第几册，默认 1；1b、2b 是调平后的，t1–t4 是主题局]
+   运行：node tools/balance.js [局数，默认 600] [第几册，默认 1；1b、2b 是调平后的，t1–t4 是主题局，t3b 是“奇遇”单独配过的]
    替身只看公开标注和自己的勾选，不看对手暗选。它们只是参照，不等于真人。 */
 'use strict';
 for (const f of ['rules', 'features', 'data', 'ai', 'deal', 'game']) require(`../js/${f}.js`);

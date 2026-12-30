@@ -158,8 +158,11 @@
   const collected = () => `${Object.keys(book.album).length} / ${Object.keys(XZFeatures).length}`;
   function filedLine() {
     const text = filed?.id !== game.id ? '图鉴' : !filed.counted ? '这一题以前记过，不重复计。图鉴' : filed.fresh.length ? `图鉴新收 ${filed.fresh.length} 张，现有` : '这局没有新图入册。图鉴';
-    return `<button type="button" class="quiet filed" data-album>${text} ${collected()}</button>`;
+    const themed = themeNow() >= 0 ? `。“${XZThemes[themeNow()].name}”对上 ${metOf(themeNow())} / ${XZThemes[themeNow()].words.length} 个词` : '';
+    return `<button type="button" class="quiet filed" data-album>${text} ${collected()}${themed}</button>`;
   }
+  /* 这个主题的词里，有几个已经和别人对上过图 */
+  const metOf = t => XZRecord.byWord(book, XZThemes[t].words).filter(w => w.cards.length).length;
 
   /* 某天的成绩，没走完过则为空 */
   const dayDone = seed => XZDaily.history(book.games, today()).done.get(seed);
@@ -943,7 +946,9 @@
 
   /* ---- 我的图鉴 ---- */
 
-  function openAlbum() {
+  let leafing = -1;         // 图鉴正翻到哪个主题，-1 是全部
+  function openAlbum(at = -1) {
+    leafing = at;
     readBook();
     renderAlbum();
     resetBackup();
@@ -951,16 +956,37 @@
     $('albumBody').scrollTop = 0;
   }
   function renderAlbum() {
-    const rows = XZRecord.summary(book), cards = Object.keys(XZFeatures), got = Object.keys(book.album).length;
+    const rows = XZRecord.summary(book, leafing), cards = Object.keys(XZFeatures), got = Object.keys(book.album).length;
     $('albumCount').textContent = collected();
     $('albumNote').textContent = got ? '点一张图，看它对上过哪些词。' : '和别人想到一处的图会收在这里。走完一局就能收进第一批。';
-    $('albumGrid').innerHTML = cards.sort((a, b) => !book.album[a] - !book.album[b]).map((c, i) => book.album[c]
+    $('albumTabs').innerHTML = [{ name: '全部' }, ...XZThemes].map((t, i) => `<button type="button" data-shelf="${i - 1}" aria-pressed="${i - 1 === leafing}">${t.name}</button>`).join('');
+    $('albumGrid').className = leafing < 0 ? 'albumgrid' : 'albumwords';
+    $('albumRecord').textContent = leafing < 0 ? '战绩' : `“${XZThemes[leafing].name}”的战绩`;
+    if (leafing >= 0) $('albumGrid').innerHTML = wordShelf();
+    else $('albumGrid').innerHTML = cards.sort((a, b) => !book.album[a] - !book.album[b]).map((c, i) => book.album[c]
       ? `<button type="button" data-leaf="${c}" aria-label="${XZScenes[c].alt}">${XZArt(c)}</button>` : `<span role="img" aria-label="第 ${i + 1} 格，还没收到">${i + 1}</span>`).join('');
-    $('albumRows').innerHTML = rows.map(r => `<li><b>${r.name}</b><span>${r.count} 局。${r.text}</span></li>`).join('') || '<li><span>还没有走完的牌局。</span></li>';
+    $('albumRows').innerHTML = rows.map(r => `<li><b>${r.name}</b><span>${r.count} 局。${r.text}</span></li>`).join('') || `<li><span>${leafing < 0 ? '还没有走完的牌局。' : '还没有走完这个主题的牌局。'}</span></li>`;
     $('albumClear').hidden = !book.games.length && !got;
     $('albumClear').textContent = '清空战绩与图鉴';
     $('albumClear').dataset.sure = '';
   }
+  /* 按词翻看：收得多的词在前，一张没有的并成一行 */
+  function wordShelf() {
+    const all = XZRecord.byWord(book, XZThemes[leafing].words), met = all.filter(w => w.cards.length).sort((a, b) => b.cards.length - a.cards.length);
+    const rest = all.filter(w => !w.cards.length).map(w => w.word);
+    return `<p class="note">${rest.length ? `九个词对上了 ${met.length} 个。别的主题和每日一题里遇到这些词，也算。` : '九个词全都对上过了。'}</p>`
+      + met.map(w => `<section><h3>${w.word}<span>${w.cards.length} 张</span></h3><div class="albumgrid">${w.cards.map(c =>
+        `<button type="button" data-leaf="${c}" aria-label="${XZScenes[c].alt}">${XZArt(c)}</button>`).join('')}</div></section>`).join('')
+      + (rest.length ? `<section><h3>还没对上</h3><p class="rest">${rest.join('、')}</p></section>` : '');
+  }
+  $('albumTabs').addEventListener('click', e => {
+    const b = e.target.closest('[data-shelf]');
+    if (!b) return;
+    leafing = Number(b.dataset.shelf);
+    renderAlbum();
+    $('albumBody').scrollTop = 0;
+    $('albumTabs').querySelector(`[data-shelf="${leafing}"]`).focus({ preventScroll: true });
+  });
   $('albumGrid').addEventListener('click', e => {
     const b = e.target.closest('[data-leaf]');
     if (!b) return;
@@ -1024,7 +1050,7 @@
   });
   $('albumClose').addEventListener('click', () => $('album').close());
   $('album').addEventListener('close', settle);
-  $('albumOpen').addEventListener('click', openAlbum);
+  $('albumOpen').addEventListener('click', () => openAlbum());
 
   /* ---- 每日一题 ---- */
 
@@ -1414,8 +1440,10 @@
   $('waysHere').addEventListener('click', () => { $('ways').close(); beginNew('pair'); });
   $('waysFar').addEventListener('click', () => { $('ways').close(); beginFar(); });
   $('themeOpen').addEventListener('click', () => {
+    readBook();
+    const met = i => { const n = i < 0 ? 0 : metOf(i); return n ? `<i>${n === XZThemes[i].words.length ? '九个词都对上过' : `对上过 ${n} 个词`}</i>` : ''; };
     $('themeList').innerHTML = [{ name: '不限', note: '什么词都有，换一局就换一批图' }, ...XZThemes].map((t, i) =>
-      `<button type="button" data-theme="${i - 1}" aria-pressed="${i - 1 === theme}"><b>${t.name}</b><span>${t.note}</span></button>`).join('');
+      `<button type="button" data-theme="${i - 1}" aria-pressed="${i - 1 === theme}"><b>${t.name}${met(i - 1)}</b><span>${t.note}</span></button>`).join('');
     open($('themes'));
   });
   $('themeList').addEventListener('click', e => {
@@ -1456,7 +1484,7 @@
       return $('result').querySelector(`[data-keep="${keep.dataset.keep}"]`).focus({ preventScroll: true });
     }
     if (e.target.closest('[data-why]')) return showWhys(!whys);
-    if (e.target.closest('[data-album]')) return openAlbum();
+    if (e.target.closest('[data-album]')) return openAlbum(themeNow());
     if (e.target.id === 'farSend') return navigator.share({ text: outText() }).catch(() => { /* 取消了 */ });
     if (e.target.id !== 'share') return;
     const url = `${base()}?seed=${encodeURIComponent(game.seed)}&${pair() ? 'mode=pair' : `level=${game.level}${game.rush ? '&rush=1' : ''}`}`;

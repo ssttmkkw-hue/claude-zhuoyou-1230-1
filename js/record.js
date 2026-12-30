@@ -57,8 +57,14 @@
     return book;
   }
 
-  /* 每种玩过的玩法一行 */
-  function summary({ games }) {
+  /* 某个主题的局；种子记在 key 里 */
+  const ofTheme = (games, theme) => games.filter(g => root.XZDeal.themeOf(g.key.split('|')[2]) === theme);
+  /* 这些词各对上过哪些图 */
+  const byWord = ({ album }, words) => words.map(word => ({ word, cards: Object.keys(album).filter(c => album[c].includes(word)) }));
+
+  /* 每种玩过的玩法一行；给出主题时只算那个主题的局 */
+  function summary({ games }, theme = -1) {
+    if (theme >= 0) games = ofTheme(games, theme);
     const of = test => games.filter(test), best = list => Math.max(...list.map(g => g.score));
     const wins = (list, n) => list.filter(g => g.won === n).length;
     const rows = [false, true].flatMap(rush => Object.entries(root.XZAI.LEVELS).map(([id, l]) =>
@@ -102,5 +108,5 @@
     return { book: { games, album }, games: games.length - Math.min(mine.games.length, MOST), cards: Object.keys(album).length - Object.keys(mine.album).length };
   }
 
-  root.XZRecord = { empty, add, read, summary, keyOf, backup, restore, merge };
+  root.XZRecord = { empty, add, read, summary, byWord, keyOf, backup, restore, merge };
 })(globalThis);
