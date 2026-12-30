@@ -1,8 +1,8 @@
 /* 默契称号的依据：乱选的分布用精确概率算，再让几种替身两两组队，看各得多少分。
-   运行：node tools/pairs.js [每册局数，默认 400]
+   运行：node tools/pairs.js [每册局数，默认 400]；后面加 lean 看“从哪儿想起”判得准不准
    替身的每张图得分＝看法×(1−杂念)＋杂念，杂念是各人各图独立的随机数。它们只是参照，不等于真人。 */
 'use strict';
-for (const f of ['rules', 'features', 'data', 'ai', 'deal', 'game', 'pair']) require(`../js/${f}.js`);
+for (const f of ['rules', 'features', 'data', 'ai', 'deal', 'game', 'pair', 'lean']) require(`../js/${f}.js`);
 const { XZPair: P, XZAI: AI, XZBooks } = globalThis;
 
 /* 看法：seat 为 null 时取大众看法，否则偏向物件（1）、情绪（2）或构图（3） */
@@ -30,17 +30,37 @@ function play(seed, team) {
       go({ type: 'lock', bet: best[0].card });
     }
   }
-  return P.total(game);
+  return game;
 }
 
 function measure(name, n) {
-  const sums = XZBooks.flatMap((_, b) => Array.from({ length: n }, (_, i) => play(b ? `${b + 1}-${i}` : `pp${i}`, TEAMS[name]))).sort((a, b) => a - b);
+  const sums = XZBooks.flatMap((_, b) => Array.from({ length: n }, (_, i) => P.total(play(b ? `${b + 1}-${i}` : `pp${i}`, TEAMS[name])))).sort((a, b) => a - b);
   return { mean: sums.reduce((a, b) => a + b, 0) / sums.length, low: sums[Math.floor(sums.length * .1)], high: sums[Math.floor(sums.length * .9)], sums };
 }
-module.exports = { TEAMS, play, measure };
+/* “从哪儿想起”的替身：图里有一样沾边就想选（only），或按对手那套偏好打分（view） */
+const only = (g, noise) => (word, card, ...key) => {
+  const { links } = globalThis.XZWords.find(w => w.word === word);
+  return (globalThis.XZFeatures[card][g].some(f => links[g].includes(f)) ? 1 - noise : 0) + AI.chance('lean', ...key, card) * noise;
+};
+const LEANERS = {
+  '乱选': view(null, 1), '三样都看，杂念三成': view(null, .3), '三样都看，杂念五成': view(null, .5),
+  '只认物件，杂念五成': only('thing', .5), '只认感觉，杂念五成': only('mood', .5), '只认摆法，杂念五成': only('view', .5),
+  '偏物件，杂念五成': view(1, .5), '偏感觉，杂念五成': view(2, .5), '偏摆法，杂念五成': view(3, .5)
+};
+function leanings(who, n) {
+  const got = { thing: 0, mood: 0, view: 0, null: 0 };
+  for (const b of [1, 2, 3]) for (let i = 0; i < n; i++) for (const { group } of globalThis.XZLean.ofGame(play(`${b}c-${i}`, [who, who]))) got[group] += 1 / (n * 6);
+  return got;
+}
+module.exports = { TEAMS, play, measure, LEANERS, leanings };
 
 if (require.main === module) {
   const n = Number(process.argv[2]) || 400, pct = x => `${(x * 100).toFixed(1)}%`.padStart(6);
+  if (process.argv[3] === 'lean') {
+    console.log('判成物件 | 感觉 | 摆法 | 看不出');
+    for (const [name, who] of Object.entries(LEANERS)) console.log(Object.values(leanings(who, n)).map(pct).join(' '), name);
+    process.exit();
+  }
   console.log('乱选得到至少这么多分的机会');
   console.log(Array.from({ length: P.MOST + 1 }, (_, k) => `${k}:${pct(P.odds(k)).trim()}`).join('  '));
   console.log(`\n平均 | 一成在此以下 | 一成在此以上 | 各称号所占`);

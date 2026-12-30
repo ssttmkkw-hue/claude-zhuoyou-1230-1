@@ -22,7 +22,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let server, chrome, profile, ws, origin, nextId = 1;
 const waiting = new Map();
-const problems = [], requests = [];
+const problems = [], requests = [], contexts = [];
 
 function send(method, params = {}, sessionId) {
   const id = nextId++;
@@ -48,7 +48,7 @@ test.before(async () => {
   origin = `http://127.0.0.1:${server.address().port}`;
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'xz-'));
   chrome = spawn(process.env.CHROME || 'google-chrome',
-    ['--headless=new', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank']);
+    ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank']);
   const url = await new Promise((resolve, reject) => {
     let log = '';
     chrome.stderr.on('data', d => { const m = (log += d).match(/ws:\/\/\S+/); if (m) resolve(m[0]); });
@@ -72,6 +72,11 @@ test.before(async () => {
   };
 });
 
+/* 每项测试完就关掉它开的页面，不然越积越多，机器忙时 Chrome 会卡住 */
+nodeTest.afterEach(async () => {
+  for (const browserContextId of contexts.splice(0)) await send('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
+});
+
 test.after(() => {
   ws?.close(); chrome?.kill(); server?.close();
   server?.closeAllConnections();
@@ -81,6 +86,7 @@ test.after(() => {
    每个页面用独立的浏览器环境，互不共享存档。start 为空时停在首页，before 是页面脚本之前运行的代码。 */
 async function openPage(width, height, { seed = 27, start = '#action', before = '', context, query = '', auto = false } = {}) {
   const { browserContextId } = context ? { browserContextId: context } : await send('Target.createBrowserContext');
+  if (!context) contexts.push(browserContextId);
   const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const s = (m, p) => send(m, p, sessionId);
@@ -1092,6 +1098,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     assert.match(await p.text('#hint'), /四轮共 10 分，满分 24 分/);
     assert.match(await p.text('.crest'), /有同有异7 张想到一处，八次押图中了 3 次。两人都闭着眼选，平均约 11 分。/);
     assert.equal(await p.js('document.querySelectorAll(".leaf figure").length'), 8);
+    assert.deepEqual(await p.js('[...document.querySelectorAll("#lean li b")].map(e => e.textContent.slice(0, 3))'), ['甲 甲', '乙 乙']);
     await check(); await p.shot('66-pair-album');
     await p.js('document.querySelector(".share").scrollIntoView()'); await p.shot('67-pair-album-end');
     await p.reload(); await p.settle();
@@ -1382,6 +1389,42 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     const again = await openPage(w, h, { seed: '', query: `&far=${reply}&x`, start: null, context: a.context });
     assert.equal(await again.text('#word'), '图鉴', '同一链接回到看完的结果');
     await b.close(); await a.close();
+  });
+}
+
+/* 回信里甲只认画里的东西、乙只认摆法，走完应当看得出来；屏幕前的人排在前面 */
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：默契总结说出各人从哪儿想起，举的是自己选过的图；刷新后不变`, async () => {
+    const { play, LEANERS } = require('../tools/pairs.js'), { XZPair: P, XZLean: L } = globalThis;
+    const local = play('2c-5', [LEANERS['只认物件，杂念五成'], LEANERS['只认摆法，杂念五成']]);
+    let code = P.create({ id: 'x', seed: '2c-5', far: { me: 0 } });
+    for (const t of local.rounds) {
+      for (const c of t.sealed[0].picks) code = P.act(code, { type: 'toggle', card: c }).game;
+      code = P.act(code, { type: 'lock', bet: t.sealed[0].bet }).game;
+    }
+    const letter = P.letter(code), want = L.ofGame(local);
+    assert.deepEqual(want.map(x => x.group), ['thing', 'view']);
+    /* 乙打开邀请，照着替身的选法点完 */
+    const p = await openPage(w, h, { seed: '', query: `&far=${letter}`, start: '#action' });
+    for (const t of local.rounds) {
+      for (const c of t.sealed[1].picks) await p.tap(`.pick[data-card="${c}"]`);
+      await p.tap('#action'); await p.settle();
+      await p.tap(`#confirmThumbs button:nth-child(${t.sealed[1].picks.indexOf(t.sealed[1].bet) + 1})`);
+      await p.tap('#confirmLock'); await p.settle();
+      assert.equal(await p.js('!!document.getElementById("lean")'), false, '没走完不说');
+      await p.tap('#second'); await p.settle();
+      await p.tap('#action'); await p.settle();
+    }
+    const seen = () => p.js('[...document.querySelectorAll("#lean li")].map(e => [e.querySelector("b").textContent, ...[...e.querySelectorAll("span")].map(s => s.textContent)])');
+    const lines = await seen();
+    assert.deepEqual(lines, [['你 你', want[1]], ['友 朋友', want[0]]].map(([name, x]) => { const y = L.say(x); return [name + y.head, y.count + '。', y.why + '。']; }));
+    assert.match(await p.text('#lean .soft'), /看的地方不一样.*粗算/);
+    await bring(p, '#lean');
+    assert.ok(await p.js('[...document.querySelectorAll("#lean li, #lean li *")].filter(e => !e.closest("svg")).every(e => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === "inline") && document.documentElement.scrollWidth <= innerWidth'), '不横向溢出');
+    assert.ok(await p.js('Math.min(...[...document.querySelectorAll("#lean li > svg")].map(e => e.getBoundingClientRect().width)) >= 60'));
+    await p.shot('88-lean');
+    await p.reload(); await p.settle();
+    assert.deepEqual(await seen(), lines);
   });
 }
 

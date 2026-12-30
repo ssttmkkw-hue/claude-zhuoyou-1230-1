@@ -936,6 +936,16 @@
     return sum <= mean ? `${base}。` : `${base}；能到 ${sum} 分的，一百对里${of < 1 ? '不到一对' : `约 ${Math.round(of)} 对`}。`;
   }
 
+  /* 各人这局多半从哪儿想起，举一张图作证 */
+  function leanBox() {
+    const both = XZLean.ofGame(game), line = XZLean.together(both);
+    const rows = (far() ? [game.far.me, 1 - game.far.me] : [0, 1]).map(s => {
+      const { head, count, why } = XZLean.say(both[s]);
+      return `<li>${count ? XZArt(both[s].proof.card) : ''}<div><b>${badge(s)} ${seatName(s)}${head}</b>${count ? `<span>${count}。</span><span>${why}。</span>` : ''}</div></li>`;
+    }).join('');
+    return `<section id="lean"><h2>这局各从哪儿想起</h2><ul class="lean">${rows}</ul><p class="soft">${line}只按这四轮和画上的标注粗算，换几个词可能就不一样。</p></section>`;
+  }
+
   function renderPairResult(at) {
     const table = now(), box = $('result');
     const key = `${game.id}.${game.rounds.length}.${at}`, again = box.dataset.key === key, top = box.scrollTop;
@@ -955,7 +965,7 @@
       }).join('');
       const found = game.rounds.flatMap(t => XZPair.pages(t).filter(x => x.points));
       const hit = found.reduce((n, x) => n + x.bets.length, 0);
-      box.innerHTML = `<div class="crest"><b>${XZPair.title(sum)}</b><p>${found.length} 张想到一处，八次押图中了 ${hit} 次。</p><p class="soft">${luckLine(sum)}</p>${filedLine()}</div>${matesBox()}${reply ? farShare('朋友还没看到结果。把链接发回去，对方点开就能看。') : ''}${album}
+      box.innerHTML = `<div class="crest"><b>${XZPair.title(sum)}</b><p>${found.length} 张想到一处，八次押图中了 ${hit} 次。</p><p class="soft">${luckLine(sum)}</p>${filedLine()}</div>${matesBox()}${reply ? farShare('朋友还没看到结果。把链接发回去，对方点开就能看。') : ''}${album}${leanBox()}
         <h2>逐轮回看</h2>${game.rounds.map((t, i) => `<details><summary>第 ${i + 1} 轮 <b>${t.topic.word}</b> ${XZPair.points(t)} 分</summary>${pairReport(t)}</details>`).join('')}
         ${far() ? '' : '<div class="share"><p>发给另一对朋友，看谁更合拍。</p><button type="button" id="share">复制这局的链接</button><input id="shareUrl" readonly aria-label="这局的链接" hidden></div>'}`;
     } else {
