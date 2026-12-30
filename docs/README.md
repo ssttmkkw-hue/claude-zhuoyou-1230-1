@@ -4,21 +4,21 @@
 
 | 编号 | 原作 | 改编名与设计 | 类型 | 为什么选 | 图文结合程度 |
 |---|---|---|---|---|---|
-| 1 | [Stella: Dixit Universe](game-1/research.md) | [心照图鉴](game-1/design.md) | 一词多图 · 预测共识 | 同一个词可以有多个好答案，机器无需裁判玩家的想象力 | 极强，读词选图再逐图揭晓 |
-| 2 | [Dixit](game-2/research.md) | [梦境投稿箱](game-2/design.md) | 图配短句 · 混淆投票 | 出题和混入诱饵都有决策，适合轮换角色 | 极强，图转句再由句找图 |
-| 3 | [Concept](game-3/research.md) | [图标翻译社](game-3/design.md) | 图标组句 · 合作猜词 | 图标天然可计算，玩家能主动纠正 AI 的误读 | 很强，中文词与图标双向转换 |
-| 4 | [Pictomania](game-4/research.md) | [抢画快猜](game-4/design.md) | 同步造图 · 抢答 | 把画与猜压进同一段时间，保留抢先和补细节的取舍 | 很强，读词拼画、看半成品猜词 |
-| 5 | [Pictures](game-5/research.md) | [九格造景局](game-5/design.md) | 材料重构 · 场景辨认 | 材料轮换带来五种解法，几何特征能支持本地判读 | 中高，以图猜图，改编增加中文场景名 |
+| 1 | [Stella: Dixit Universe](research.md) | [心照图鉴](design.md) | 一词多图 · 预测共识 | 同一个词可以有多个好答案，机器无需裁判玩家的想象力 | 极强，读词选图再逐图揭晓 |
+| 2 | [Dixit](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-2/blob/main/docs/research.md) | [梦境投稿箱](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-2/blob/main/docs/design.md) | 图配短句 · 混淆投票 | 出题和混入诱饵都有决策，适合轮换角色 | 极强，图转句再由句找图 |
+| 3 | [Concept](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-3/blob/main/docs/research.md) | [图标翻译社](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-3/blob/main/docs/design.md) | 图标组句 · 合作猜词 | 图标天然可计算，玩家能主动纠正 AI 的误读 | 很强，中文词与图标双向转换 |
+| 4 | [Pictomania](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-4/blob/main/docs/research.md) | [抢画快猜](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-4/blob/main/docs/design.md) | 同步造图 · 抢答 | 把画与猜压进同一段时间，保留抢先和补细节的取舍 | 很强，读词拼画、看半成品猜词 |
+| 5 | [Pictures](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-5/blob/main/docs/research.md) | [九格造景局](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-5/blob/main/docs/design.md) | 材料重构 · 场景辨认 | 材料轮换带来五种解法，几何特征能支持本地判读 | 中高，以图猜图，改编增加中文场景名 |
 
 ## 怎么使用
 
 每行原作链接指向研究，改编名指向设计。选定一款后，把对应提示词全文发给能访问本仓库的 Claude Code。五份是独立开发任务，本次只交付文档。进度文件在实际开发第一轮创建。
 
-1. 《心照图鉴》　[原作调研](game-1/research.md) · [玩法设计](game-1/design.md) · [复制开发提示词](game-1/claude-prompt.md)
-2. 《梦境投稿箱》　[原作调研](game-2/research.md) · [玩法设计](game-2/design.md) · [复制开发提示词](game-2/claude-prompt.md)
-3. 《图标翻译社》　[原作调研](game-3/research.md) · [玩法设计](game-3/design.md) · [复制开发提示词](game-3/claude-prompt.md)
-4. 《抢画快猜》　[原作调研](game-4/research.md) · [玩法设计](game-4/design.md) · [复制开发提示词](game-4/claude-prompt.md)
-5. 《九格造景局》　[原作调研](game-5/research.md) · [玩法设计](game-5/design.md) · [复制开发提示词](game-5/claude-prompt.md)
+1. 《心照图鉴》　[原作调研](research.md) · [玩法设计](design.md) · [复制开发提示词](claude-prompt.md)
+2. 《梦境投稿箱》　[原作调研](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-2/blob/main/docs/research.md) · [玩法设计](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-2/blob/main/docs/design.md) · [复制开发提示词](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-2/blob/main/docs/claude-prompt.md)
+3. 《图标翻译社》　[原作调研](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-3/blob/main/docs/research.md) · [玩法设计](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-3/blob/main/docs/design.md) · [复制开发提示词](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-3/blob/main/docs/claude-prompt.md)
+4. 《抢画快猜》　[原作调研](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-4/blob/main/docs/research.md) · [玩法设计](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-4/blob/main/docs/design.md) · [复制开发提示词](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-4/blob/main/docs/claude-prompt.md)
+5. 《九格造景局》　[原作调研](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-5/blob/main/docs/research.md) · [玩法设计](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-5/blob/main/docs/design.md) · [复制开发提示词](https://github.com/ssttmkkw-hue/claude-zhuoyou-1230-5/blob/main/docs/claude-prompt.md)
 
 ## 筛选依据
 

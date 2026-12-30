@@ -18,4 +18,4 @@
 
 [出版方英文规则书，第 3–7 页](https://cdn.svc.asmodee.net/production-libelludv2/uploads/2026/08/STELLA_RULES_EN_LD.pdf) · [Meeple Mountain 实玩评测](https://www.meeplemountain.com/reviews/stella-dixit-universe/)
 
-[查看《心照图鉴》的改编设计](design.md) · [返回总览](../README.md)
+[查看《心照图鉴》的改编设计](design.md) · [返回总览](README.md)
