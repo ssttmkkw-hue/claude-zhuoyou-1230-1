@@ -310,6 +310,31 @@ test('可解释的误判：对手指了没人附和的图，依据都来自这�
   assert.ok(found > 50, `只出现 ${found} 次`);
 });
 
+test('对手的口吻：三人各不相同，依据都在图上，第二层联想来自另一组标注', () => {
+  require('../js/voices.js');
+  const { XZVoices: V } = globalThis, seen = [null, new Set(), new Set(), new Set()];
+  let two = 0;
+  for (const { word } of XZWords) for (const card of Object.keys(XZFeatures)) for (const s of [1, 2, 3]) {
+    const hits = XZAI.ranked(word, card, s);
+    assert.deepEqual(hits.map(h => h[1]), XZAI.whyPicked(word, card, s));
+    if (!hits.length) continue;
+    const text = V.tell(s, word, card, XZAI.favourite(s), hits);
+    assert.ok(!/[{}]|undefined/.test(text) && text.length <= 70, text);
+    const [head] = text.split('：“');
+    for (const [g, t] of hits.filter(h => h[0] === hits[0][0])) assert.ok(XZFeatures[card][g].includes(t) && head.includes(t));
+    if (new Set(hits.map(h => h[0])).size > 1) two++;
+    seen[s].add(text);
+  }
+  /* 三人看同一张图，各说各的，没有哪句联想出现两次 */
+  for (const [word, card] of [['离开', 'p19'], ['寂静', 'p54']]) {
+    const all = [1, 2, 3].map(s => XZAI.ranked(word, card, s)), { used, mains } = V.share(all);
+    const quotes = [1, 2, 3].flatMap((s, i) => V.tell(s, word, card, XZAI.favourite(s), all[i], used, mains[i]).split('：“')[1].slice(0, -1).split('。').filter(Boolean).map(q => q.replace(/^(再说|而且|细想)，/, '')));
+    assert.ok(quotes.length >= 3 && new Set(quotes).size === quotes.length, quotes.join('/'));
+  }
+  assert.ok(two > 500, `${two}`);
+  for (const [a, b] of [[1, 2], [1, 3], [2, 3]]) assert.ok([...seen[a]].every(t => !seen[b].has(t)), '同一句话不会出自两个人');
+});
+
 test('理由：三十六个词每词八句，每个关联项都有话说，读得通、不重样', () => {
   require('../js/voices.js');
   const { XZVoices } = globalThis, seen = new Set();

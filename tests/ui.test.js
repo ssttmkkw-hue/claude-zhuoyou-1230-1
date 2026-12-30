@@ -27,7 +27,10 @@ const problems = [], requests = [];
 function send(method, params = {}, sessionId) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
+    /* 机器休眠或快照恢复后，连接可能悄悄断掉。半分钟没有回音就报错，不要一直等 */
+    const late = setTimeout(() => { waiting.delete(id); reject(new Error(`浏览器没有回应：${method}`)); }, 30000);
+    const done = f => x => { clearTimeout(late); f(x); };
+    waiting.set(id, { resolve: done(resolve), reject: done(reject) });
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
 }
@@ -131,6 +134,7 @@ const AUDIT = `(()=>{
   for (const b of scope.querySelectorAll('button')) {
     const r = b.getBoundingClientRect();
     if (!r.width || b.closest('details, .share, .log, .loghead')) continue;
+    if (b.closest('.wall, .opener')) { if (r.width < 44 || r.height < 44 || r.left < 0 || r.right > innerWidth) bad.push('图片墙 ' + r.width + 'x' + r.height); continue; }
     const name = b.getAttribute('aria-label') || b.textContent;
     if (r.width < 44 || r.height < 44) bad.push(name + ' 太小 ' + r.width + 'x' + r.height);
     /* 结果页往下滚过之后，滚出去的按钮不算出屏，只查宽度 */
@@ -339,7 +343,7 @@ test('自己坠落后旁观到底，下一轮由下家先指；连点不会替�
   const at = await p.centre('#action');
   await p.tapAt(...at); await p.tapAt(...at);
   await sleep(50);
-  assert.match(await p.text('#hint'), /你指第 2 张，没有别人选，坠落/);
+  assert.match(await p.text('#hint'), /你指第 2 张，没有别人选，坠落。还没得过星，不倒扣/);
   assert.equal(await p.js('document.querySelectorAll(".hits").length'), 1);
   await p.settle();
   await p.shot('11-fallen');
@@ -371,12 +375,12 @@ test('揭开前不解释，揭开后大图里能看到依据；同种子再开�
   await p.tap('#confirmLock'); await p.settle();
   await p.tap('#sealedGo'); await p.settle();
   await p.tap(zoom(6)); await p.settle();
-  assert.doesNotMatch(await p.text('#previewCaption'), /觉得|看到|感到|留意到|这次没看|没有把握|都选了/, '没揭开的图不能透露对手');
+  assert.doesNotMatch(await p.text('#previewCaption'), /[“”]|觉得|看到|留意到|没有把握|都选了/, '没揭开的图不能透露对手');
   await p.tap('#previewClose'); await p.settle();
   await p.tap(card(1));
   await p.tap('#action'); await p.settle();
   await p.tap(zoom(1)); await p.settle();
-  assert.match(await p.text('#previewCaption'), /各得 2 星.*阿陶(觉得.+（.+）|这次没看物件，觉得.+（.+）)/);
+  assert.match(await p.text('#previewCaption'), /各得 2 星.*阿陶.+：“.+。”/);
   assert.deepEqual(await p.js(AUDIT), []);
   await p.shot('13-why');
   await p.close();
@@ -457,7 +461,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     assert.deepEqual(await p.js(FITS), []);
     await p.shot('22-final');
     assert.equal(await p.js('document.querySelectorAll(".rapport li").length'), 3);
-    assert.match(await p.text('.tempers'), /阿陶先看物件，偶尔为船心软.*小满.*小动物.*老顾.*月亮/);
+    assert.match(await p.text('.tempers'), /阿陶眼尖嘴快.*偶尔为船心软.*小满.*小动物.*老顾.*月亮/);
     await p.js('document.querySelector("details:nth-of-type(2)").scrollIntoView({ block: "center" })');
     await p.tap('details:nth-of-type(2) summary');
     assert.equal(await p.js('document.querySelector("details:nth-of-type(2)").open'), true);
@@ -628,6 +632,7 @@ test('存储不可用：首页说明无法续玩，仍能玩完一轮', async ()
   await p.close();
 });
 
+const tickDemo = async p => { for (const n of [1, 2, 3]) await p.tap(card(n)); };
 for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
   test(`${w}×${h}：示范局回放两条甲席路径，看完直接开局`, async () => {
     const p = await openPage(w, h, { start: null });
@@ -639,12 +644,22 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     const oneLine = () => p.js('[...document.querySelectorAll("footer button")].every(b => { const r = document.createRange(); r.selectNodeContents(b); return !b.offsetWidth || r.getBoundingClientRect().height < 36; })');
     const opened = () => p.js('[...document.querySelectorAll(".card")].filter(c => c.querySelector(".hits")).map(c => [...c.parentNode.children].indexOf(c) + 1).join()');
     await p.tap('#demoOpen'); await p.settle();
-    assert.equal(await p.picked(), '1,2,3');
+    const cued = () => p.js('[...document.querySelectorAll(".card")].map((c, i) => c.classList.contains("cue") ? i + 1 : 0).filter(Boolean).join()');
+    assert.equal(await p.picked(), '');
+    assert.equal(await cued(), '1,2,3');
     await check(); await p.shot('40-demo-intro');
-    await p.tap(card(5));
-    assert.equal(await p.picked(), '1,2,3', '示范里不能改勾选');
-    assert.match(await p.text('#hint'), /图是选好的/);
+    await p.tap(card(5)); await p.tap('#action');
+    assert.equal(await p.picked(), '', '没亮边的图不能选，没勾满不能锁');
+    assert.match(await p.text('#hint'), /先点亮着边的图/);
+    for (const n of [2, 1, 3]) { await p.tap(card(n)); await check(); }
+    assert.equal(await p.picked(), '1,2,3');
+    assert.match(await p.text('#hint'), /有点冒险/);
+    await p.tap(card(1));
+    assert.equal(await p.picked(), '1,2,3', '示范里勾好的不取消');
     await p.tap('#action'); await p.settle();
+    assert.equal(await cued(), '1,3');
+    await p.tap(card(2));
+    assert.equal(await p.js('document.querySelectorAll(".hits").length'), 0);
     assert.match(await p.js('document.querySelectorAll(".seat")[0].textContent'), /黑暗.*剩 3 张/);
     await check(); await p.shot('41-demo-fork');
 
@@ -661,14 +676,15 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
           await p.tap('#previewClose'); await p.settle();
         }
         // 连点只走一步
-        const at = await p.centre('#action');
+        const mine = await cued();   // 轮到自己时，点亮边的图和按按钮一样
+        const at = await p.centre(mine && w === 390 ? card(Number(mine)) : '#action');
         await p.tapAt(...at); await p.tapAt(...at); await p.settle();
       }
       assert.equal(await p.js('document.getElementById("result").hidden'), false);
       assert.equal(await oneLine(), true);
       await check(); await p.shot(`43-demo-result-${order[0]}`);
     };
-    await walk('#action', [[3, 3, 0, 0], [5, 5, 2, 0], [5, 5, 2, 0], [3, 5, 2, 0]], [1, 2, 4, 3]);
+    await walk(w === 390 ? card(1) : '#action', [[3, 3, 0, 0], [5, 5, 2, 0], [5, 5, 2, 0], [3, 5, 2, 0]], [1, 2, 4, 3]);
     assert.match(await p.js('document.querySelector(".board .me").textContent'), /3＋2，黑暗坠落 −2.*3 星/s);
     assert.equal(await p.text('#second'), '试试另一种');
     await walk('#second', [[0, 0, 0, 0], [0, 3, 0, 0], [0, 5, 2, 0], [0, 5, 2, 0]], [3, 1, 2, 4]);
@@ -693,6 +709,7 @@ test('牌局中途看示范，退出后原样回来；双人局回来要重新�
   await p.shot('44-menu');
   await p.tap('#menuDemo'); await p.settle();
   assert.equal(await p.text('#word'), '归途');
+  await tickDemo(p);
   await p.tap('#action'); await p.settle();
   await p.tap('#second'); await p.settle();
   await p.tap('#menuOpen'); await p.settle();
@@ -707,6 +724,7 @@ test('牌局中途看示范，退出后原样回来；双人局回来要重新�
   await p.tap('#menuOpen'); await p.settle();
   await p.tap('#menuHome'); await p.settle();
   await p.tap('#demoOpen'); await p.settle();
+  await tickDemo(p);
   for (let i = 0; i < 6; i++) { await p.tap('#action'); await p.settle(); }
   assert.equal(await p.text('#action'), '回首页');
   await p.tap('#action'); await p.settle();
@@ -732,6 +750,7 @@ test('加载后断网：看示范、走完四轮到总榜、换题再开', async
   await p.s('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   const asked = requests.length;
   await p.tap('#demoOpen'); await p.settle();
+  await tickDemo(p);
   for (let i = 0; i < 7; i++) { await p.tap('#action'); await p.settle(); }
   const words = [];
   for (let n = 1; n <= 4; n++) {
@@ -1013,17 +1032,37 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     await p.shot('63-pair-open');
     await p.tap('#action'); await p.settle();
     assert.match(await p.text('#hint'), /2 张想到一处，这轮得 3 分/);
-    assert.equal(await p.js('document.querySelectorAll("[data-keep]").length'), 4);
+    /* 甲选 1、2、3、4 押 2，乙选 2、3、5、6 押 6 */
+    const walls = await p.js('[...document.querySelectorAll("#result .wall")].map(e => [...e.children].map(b => b.dataset.talk).join())');
+    const ids = first.split(','), of = (...ns) => ns.map(n => ids[n - 1]).join();
+    assert.deepEqual(walls, [of(3, 2), of(1, 4), of(5, 6)], '两人都选的在上，左甲右乙');
+    assert.deepEqual(await p.js('[...document.querySelectorAll(".worlds h2")].map(e => e.textContent)'), ['甲 甲的世界', '乙 乙的世界']);
+    assert.match(await p.text('.opener'), /乙最有把握的就是它。甲，你当时看到了什么？/);
+    assert.ok(await p.js('Math.min(...[...document.querySelectorAll(".tile")].map(e => e.offsetWidth)) >= 120'), '缩略图够大');
     await check(); await p.shot('64-pair-talk');
-    await p.js('document.querySelector("li:last-child > [data-keep]").scrollIntoView({ block: "center" })');
+    /* 都选的图：能换问题，没有收下 */
+    await p.tap(`.tile[data-talk=${ids[2]}]`); await p.settle();
+    assert.equal(await p.text('#chatKeep'), '聊好了');
+    assert.deepEqual(await p.js(AUDIT), []);
+    const heard = new Set();
+    for (let i = 0; i < 5; i++) { heard.add(await p.text('#chatAsk')); await p.tap('#chatNext'); }
+    assert.equal(heard.size, 5);
+    await p.tap('#chatKeep'); await p.settle();
+    assert.equal(await p.isOpen('chat'), false);
+    /* 只有一人选的：收下，放回，再收下 */
+    const lone = `.tile[data-talk=${ids[5]}]`;
+    await p.js(`document.querySelector('${lone}').scrollIntoView({ block: "center" })`);
     const top = await p.js('document.getElementById("result").scrollTop');
-    await p.tap('li:last-child > [data-keep]'); await sleep(50);
-    assert.equal(await p.text('[data-keep][aria-pressed=true]'), '✓ 已收');
+    await p.tap(lone); await p.settle();
+    await check(); await p.shot('65-pair-chat');
+    for (const want of ['✓ 已收下，点此放回', '收下这张', '✓ 已收下，点此放回']) { await p.tap('#chatKeep'); assert.equal(await p.text('#chatKeep'), want); }
+    await p.tap('#chatClose'); await p.settle();
+    assert.equal(await p.text('.tile.kept .tag'), '✓ 已收下');
     assert.equal(await p.js('document.getElementById("result").scrollTop'), top, '收图后不跳回顶上');
     await p.shot('65-pair-kept');
     await p.reload(); await p.settle();
     if (await p.text('#action') === '看这轮的默契') { await p.tap('#action'); await p.settle(); }
-    assert.equal(await p.js('document.querySelectorAll("[data-keep][aria-pressed=true]").length'), 1, '刷新后还在');
+    assert.equal(await p.js('document.querySelectorAll(".tile.kept").length'), 1, '刷新后还在');
     await p.tap('#action'); await p.settle();
     // 第二轮乙先选，之后走快进。第二轮全中且押同一张，第三轮只有一张重合
     assert.match(await p.text('#gate'), /请交给乙/);
@@ -1772,4 +1811,30 @@ nodeTest('全程无控制台错误，也没有站外请求', () => {
   assert.deepEqual(problems, []);
   assert.ok(requests.length);
   assert.deepEqual(requests.filter(u => !u.startsWith(origin + BASE) && !u.startsWith('data:') && u !== 'about:blank'), []);
+});
+
+test('自动揭图与逐步手点，最后的星数和存档里的指图次序完全一样；总榜重点展示最难得的一张', async () => {
+  const play = async auto => {
+    const p = await openPage(390, 844, { auto });
+    await pickAndLock(p, 1, 5);
+    await p.tap('#sealedGo'); await p.settle();
+    for (let i = 0; i < 300 && await p.text('#action') !== '看结算'; i++) {
+      if (await p.text('#action') === '点一张你选过的图') {
+        await p.tap(card(await p.js('[...document.querySelectorAll(".pick")].findIndex(b => b.getAttribute("aria-disabled") === "false") + 1')));
+        await p.tap('#action'); await p.settle();
+      } else if (auto) await sleep(100);
+      else { await p.tap('#action'); await p.settle(); }
+    }
+    const out = [await seatStars(p), (await saved(p)).log[0].moves];
+    if (!auto) {
+      await p.settle(); await p.tap('#action'); await p.settle(); await p.tap('#action'); await p.settle();
+      for (let n = 2; n <= 4; n++) { await pickAndLock(p, 1, 5); await p.tap('#sealedGo'); await p.settle(); await finishRound(p); await p.tap('#action'); await p.settle(); }
+      assert.match(await p.text('.treasure'), /这局最难得的.*第 \d 轮“.+”/);
+      assert.deepEqual(await p.js(AUDIT), []);
+      await p.shot('99-treasure');
+    }
+    await p.close();
+    return out;
+  };
+  assert.deepEqual(await play(true), await play(false));
 });

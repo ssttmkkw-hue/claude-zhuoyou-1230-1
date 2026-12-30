@@ -22,7 +22,7 @@
       <div class="fan" id="homeArt" aria-hidden="true"></div>
       <h1>心照图鉴</h1>
       <p id="pitch">看一个词，从九张图里挑出别人也会想到的。有人和你想到一处，就各自得星；只有你一个人选，就坠落。</p>
-      <p class="soft" id="about">一局四轮，图不重复，下一局再换一批图。两人对战时，另外两席由机器补上；两人默契没有对手，一起凑一本图鉴，不在一处也能玩。</p>
+      <p class="soft" id="about">一局四轮，图不重复。两人对战时，另外两席由机器补上；两人默契没有对手，一起凑一本图鉴，不在一处也能玩。</p>
       <p class="soft" id="invite" hidden></p>
       <div class="levelbox"><div class="levels" id="levels" role="group" aria-label="对手难度"></div><p class="soft" id="levelNote" role="status"></p></div>
       <p class="warnline" id="noSave" hidden>浏览器不让保存进度，本局无法续玩。请不要刷新页面。</p>
@@ -51,6 +51,19 @@
   </div>
 </dialog>
 
+<dialog id="chat" aria-labelledby="chatAsk">
+  <div class="sheet">
+    <div class="bar"><p>聊聊 <b id="chatWord"></b></p><button type="button" id="chatClose" aria-label="关闭大图">✕</button></div>
+    <div class="big" id="chatArt"></div>
+    <p class="chatwho" id="chatWho"></p>
+    <p class="ask" id="chatAsk" aria-live="polite"></p>
+    <div class="row">
+      <button type="button" id="chatNext">换个问题</button>
+      <button type="button" class="primary" id="chatKeep"></button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="confirm" aria-labelledby="confirmTitle">
   <h2 id="confirmTitle"></h2>
   <p id="confirmNote"></p>
@@ -66,9 +79,9 @@
   <ul class="tally" id="sealedTally"></ul>
   <p class="darkline" id="sealedDark"></p>
   <ul class="rules">
-    <li>轮流指一张自己选的图。正好两人选中，各得 3 星；三人以上，各得 2 星。</li>
-    <li>只有自己选了，就坠落：不能再指图，也不再得星。</li>
-    <li>锁定时，选图张数唯一最多的一席在黑暗里；几席并列最多就没有。这一席坠落后，每张得过星的图扣 1 星。</li>
+    <li>轮流指一张自己选的图。正好两人选中，各得 3 星；三人以上，各得 2 星。没揭开的图不计星。</li>
+    <li><b>坠落</b>：指了只有自己选的图。已得的星都保留，但这轮不能再指图，也不再得星。</li>
+    <li><b>黑暗里坠落</b>：选图张数唯一最多的一席在黑暗里，坠落后每张得过星的图再扣 1 星。几席并列最多就没有。</li>
   </ul>
   <div class="row"><button type="button" class="primary" id="sealedGo">开始揭图</button></div>
 </dialog>
@@ -150,6 +163,7 @@
 <script src="js/daily.js"></script>
 <script src="js/record.js"></script>
 <script src="js/demo.js"></script>
+<script src="js/talk.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

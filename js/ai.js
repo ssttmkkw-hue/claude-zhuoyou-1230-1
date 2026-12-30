@@ -84,11 +84,13 @@
   const nearMiss = (word, card, seat, level = 'normal') => wish(word, card, seat, level) > LEVELS[level].bar + NOISE;
 
   /* 图里所有与词有关的标注，对该席贡献大的组排前面 */
-  function whyPicked(word, card, seat) {
+  const whyPicked = (word, card, seat) => ranked(word, card, seat).map(([, f]) => f);
+  /* 同上，每项带着属于哪一组 */
+  function ranked(word, card, seat) {
     const all = related(word);
     return GROUPS.map(g => ({ g, found: hits(word, card, g) })).filter(x => x.found.length)
       .sort((a, b) => WEIGHTS[seat][b.g] * b.found.length / all[b.g].length - WEIGHTS[seat][a.g] * a.found.length / all[a.g].length)
-      .flatMap(x => x.found);
+      .flatMap(x => x.found.map(f => [x.g, f]));
   }
 
   /* 某席在自己最在意的那一组里看到了什么：found 与词有关，seen 是全部 */
@@ -98,5 +100,5 @@
     return { group: LABEL[g], found, seen: root.XZFeatures[card][g].slice() };
   }
 
-  root.XZAI = { SOFT, quirky, WEIGHTS, LEVELS, BAR, NOISE, chance, score, wish, nearMiss, common, choosePicks, choosePoint, whyPicked, outlook, favours: seat => LABEL[favourite(seat)] };
+  root.XZAI = { ranked, favourite, SOFT, quirky, WEIGHTS, LEVELS, BAR, NOISE, chance, score, wish, nearMiss, common, choosePicks, choosePoint, whyPicked, outlook, favours: seat => LABEL[favourite(seat)] };
 })(globalThis);

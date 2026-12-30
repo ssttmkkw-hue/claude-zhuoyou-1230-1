@@ -279,8 +279,10 @@
 
   /* ---- 渲染 ---- */
 
-  function button(id, text, off) {
+  /* note 是按钮里的第二行小字，只在首页用 */
+  function button(id, text, off, note = '') {
     $(id).hidden = !text;
+    $(id).dataset.note = note;
     $(id).textContent = text || '';
     $(id).setAttribute('aria-disabled', !!off);
     if (game) $(id).dataset.seq = game.seq;
@@ -360,19 +362,22 @@
   function chime(entry) {
     if (!prefs.sound) return;
     try {
-      audio ||= new AudioContext();
+      if (!audio) {
+        audio = new AudioContext();
+        audio.onerror = () => { audio = null; };   // 声音设备出错，下次重新接
+      }
       audio.resume();
-      const tones = entry.fell ? [330, 220] : entry.who.length === 2 ? [523, 659, 988] : [523, 659];
+      const tones = entry.fell ? [294, 196] : entry.who.length === 2 ? [523, 659, 988] : [523, 659];
       tones.forEach((hz, i) => {
         const t = audio.currentTime + i * .1, o = audio.createOscillator(), g = audio.createGain();
-        o.type = 'triangle';
+        o.type = entry.fell ? 'sine' : 'triangle';   // 坠落用更闷、更轻的音
         o.frequency.value = hz;
         g.gain.setValueAtTime(.0001, t);
-        g.gain.exponentialRampToValueAtTime(.12, t + .015);
-        g.gain.exponentialRampToValueAtTime(.0001, t + .26);
+        g.gain.exponentialRampToValueAtTime(entry.fell ? .07 : .12, t + (entry.fell ? .05 : .015));
+        g.gain.exponentialRampToValueAtTime(.0001, t + (entry.fell ? .42 : .26));
         o.connect(g).connect(audio.destination);
         o.start(t);
-        o.stop(t + .28);
+        o.stop(t + .45);
       });
     } catch { /* 静音 */ }
   }
@@ -404,21 +409,22 @@
     document.querySelector('.burst')?.remove();
     if (!text || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const cell = $('grid').children[nth(card) - 1];
-    cell.insertAdjacentHTML('beforeend', `<span class="burst" aria-hidden="true"><span>${who.map(badge).join('')}</span><b>${text}</b></span>`);
+    cell.insertAdjacentHTML('beforeend', `<span class="burst${who.length === 2 ? ' duet' : ''}" aria-hidden="true"><span>${who.map(badge).join('')}</span><b>${text}</b></span>`);
     const it = cell.lastElementChild;
     it.addEventListener('animationend', e => { if (e.target === it) it.remove(); });
   }
 
   const STAKES = {
-    duel: '两人选中各 3 星，三人以上各 2 星。<br>只有自己选就坠落；张数唯一最多者坠落再扣星。',
+    duel: '两人选中各 3 星，三人以上各 2 星。<br>只有自己选就坠落，已得的星还在，不能再得。<br>张数唯一最多的一席坠落，还要倒扣星。',
     pair: `各选 ${XZPair.PICKS} 张，再押一张最有把握的。<br>两人都选的图得 1 分，押中一次多 1 分。`
   };
   const rules = list => list.map(t => `<li>${t}</li>`).join('');
   const RULES = {
     duel: rules([
       '每轮从九张图里秘密勾选 1–6 张，锁定后四席轮流指图。',
-      '正好两人选中，各得 3 星；三人以上，各得 2 星。只有自己选了，就坠落，本轮不再指图也不再得星。',
-      '锁定时，选图张数唯一最多的一席在黑暗里；几席并列最多就没有。这一席坠落后，每张得过星的图扣 1 星。',
+      '正好两人选中，各得 3 星；三人以上，各得 2 星。没揭开的图不计星。',
+      '指了只有自己选的图，就坠落：已得的星都保留，本轮不再指图也不再得星。',
+      '锁定时，选图张数唯一最多的一席在黑暗里；几席并列最多就没有。黑暗里坠落，每张得过星的图再扣 1 星。',
       '四轮净得星相加，同分同名次。']),
     pair: rules([
       `每轮两人各自秘密选 ${XZPair.PICKS} 张图，再从里面押一张最有把握的。`,
@@ -454,7 +460,7 @@
     $('rushPref').textContent = `抢先一次：${rush ? '开' : '关'}`;
     $('rushPref').setAttribute('aria-pressed', rush);
     $('themeOpen').textContent = `主题：${XZThemes[theme]?.name || '不限'}`;
-    $('demoOpen').textContent = first ? '第一次玩？看示范' : '看示范';
+    $('demoOpen').textContent = first ? '第一次玩？半分钟上手' : '看示范';
     const letter = !linkUsed && farLetter, dayLetter = !linkUsed && linkDay;
     const invited = !linkUsed && (!!farCode || !!linkSeed || !!askedDay);
     /* 邀请页只讲默契的玩法，不提坠落和难度 */
@@ -490,9 +496,9 @@
       button('second', '先玩别的');
       return button('action', dayDone(linkDay) ? '看我的成绩' : '做这一题');
     }
-    button('second', '两人对战');
-    button('third', '两人默契');
-    button('action', '一个人玩');
+    button('second', '两人对战', false, '比谁得星多');
+    button('third', '两人默契', false, '看看多懂彼此');
+    button('action', '一个人玩', false, '和机器斗眼光');
   }
 
   function todayLine() {
@@ -632,6 +638,7 @@
     if (duo() && myTurn && !again) return `${seatName(round.turn)}，点一张自己选的图`;
     const joined = last && !duo() && last.seat !== 0 && last.gains[0];   // 自己选的图被对手揭开，也要说一声
     const parts = last ? [(joined ? '想到一处！' : '') + describe(last)] : [];
+    if (last?.fell && G.isHuman(game, last.seat)) parts.push(aftermath(round, last.seat));
     if (round.phase === 'done') parts.push('没有人能再指图了');
     else {
       if (round.passed.length) parts.push(`${names(round.passed)}没有图可指，跳过`);
@@ -642,6 +649,12 @@
     return parts.join('。');
   }
 
+  /* 坠落之后星还剩多少，当场说清 */
+  function aftermath(round, seat) {
+    const { stars, penalty, total } = scores(round)[seat];
+    return penalty ? `在黑暗里，${penalty} 张得星图各扣 1，剩 ${total} 星` : stars ? `已得的 ${stars} 星还在` : '还没得过星，不倒扣';
+  }
+
   function describe(entry, table = now()) {
     const head = `${seatName(entry.seat)}指第 ${nth(entry.card, table)} 张`;
     if (entry.fell) return `${head}，没有别人选，坠落`;
@@ -650,23 +663,20 @@
     return `${head}，${names(entry.who)}都选了，各得 ${star} 星` + (out.length ? `（${names(out)}已坠落，不得星）` : '');
   }
 
-  const VOICE = { 物件: '看到', 情绪: '感到', 构图: '留意到' };
   /* 揭开后才调用：对手各自看到了什么。只有一人选时，再说说别人为什么没选。 */
   function reasons(card, who, fell, table = now()) {
     const word = table.topic.word;
-    const alone = who.length === 1;
+    const alone = who.length === 1, bots = who.filter(s => !G.isHuman(game, s));
+    const { used, mains } = XZVoices.share(bots.map(s => XZAI.ranked(word, card, s)));
     const lines = SEATS.filter(s => !G.isHuman(game, s) && (alone || who.includes(s))).map(s => {
-      const { group, found, seen } = XZAI.outlook(word, card, s);
-      const saw = list => `${seatName(s)}${VOICE[group]}${list.join('、')}`;
+      const { found, seen } = XZAI.outlook(word, card, s);
       if (who.includes(s)) {
         if (XZAI.quirky(word, card, s, table.round.picks[s], game.level)) return `${seatName(s)}一见${XZAI.SOFT[s].name}就心软，明知和“${word}”不太像也选了`;
-        const felt = list => `觉得${XZVoices.say(word, list[0])}（${list.join('、')}）`;
-        if (found.length) return `${seatName(s)}${felt(found)}`;
-        const other = XZAI.whyPicked(word, card, s);
-        return other.length ? `${seatName(s)}这次没看${group}，${felt(other)}` : `${seatName(s)}没有把握，挑了最接近的`;
+        const hits = XZAI.ranked(word, card, s);
+        return seatName(s) + (hits.length ? XZVoices.tell(s, word, card, XZAI.favourite(s), hits, used, mains[bots.indexOf(s)]) : '没有把握，挑了最接近的');
       }
-      if (!found.length) return `${saw(seen)}，没联想到“${word}”`;
-      return XZAI.nearMiss(word, card, s, game.level) ? `${saw(found)}，也动心，但有更想选的` : `${saw(found)}，觉得有点像，没敢选`;
+      if (!found.length) return seatName(s) + XZVoices.blank(s, word, seen);
+      return `${seatName(s)}也留意到${found.join('、')}，${XZAI.nearMiss(word, card, s, game.level) ? '动了心，但有更想选的' : '觉得有点像，没敢选'}`;
     });
     if (!lines.length) return '';
     return `<small>${fell ? '<b>为什么没有共鸣</b>' : ''}${lines.map(l => `<span>${l}</span>`).join('')}</small>`;
@@ -716,19 +726,27 @@
   /* 四轮之后说说每名机器对手的习惯，下一局可以拿来用 */
   const tempers = () => SEATS.filter(s => !G.isHuman(game, s)).map(s => {
     const n = game.rounds.reduce((sum, { topic, round }) => sum + round.picks[s].filter(c => XZAI.quirky(topic.word, c, s, round.picks[s], game.level)).length, 0);
-    return `<li>${badge(s)}<span>${seatName(s)}先看${XZAI.favours(s)}，偶尔为${XZAI.SOFT[s].name}心软<small>${n ? `这局有 ${n} 张就是这样多选的` : '这局没有因此多选'}</small></span></li>`;
+    return `<li>${badge(s)}<span>${seatName(s)}${XZVoices.MANNERS[s].bio}<small>偶尔为${XZAI.SOFT[s].name}心软，${n ? `这局有 ${n} 张就是这样多选的` : '这局倒没有'}</small></span></li>`;
   }).join('');
 
   /* 这轮最难得的共鸣：优先只有两人想到的，再挑大家平均最不容易想到的一张 */
-  function finest({ round, topic }) {
-    const mine = G.humans(game);
-    const hits = round.ledger.filter(e => mine.some(h => e.gains[h]));
-    if (!hits.length) return `<p class="finest none">这轮你${duo() ? '们' : ''}选的图没有得星。看看别人都想到了什么。</p>`;
-    const best = hits.sort((a, b) => a.who.length - b.who.length || XZAI.common(topic.word, a.card) - XZAI.common(topic.word, b.card))[0];
+  const rarest = tables => tables.flatMap(({ round, topic }, i) => round.ledger.filter(e => G.humans(game).some(h => e.gains[h])).map(e => ({ ...e, i, word: topic.word })))
+    .sort((a, b) => a.who.length - b.who.length || XZAI.common(a.word, a.card) - XZAI.common(b.word, b.card))[0];
+  function finest(table) {
+    const { round } = table, best = rarest([table]);
+    if (!best) return `<p class="finest none">这轮你${duo() ? '们' : ''}选的图没有得星。看看别人都想到了什么。</p>`;
     const two = best.who.length === 2, n = round.picks[0].length;
     const met = round.picks[0].filter(c => round.picks.some((p, s) => s && p.includes(c))).length;
     const all = duo() ? '' : `<small>你选的 ${n} 张，${met === n ? '张张都有人想到' : `有 ${met} 张别人也选了`}</small>`;
     return `<div class="finest">${XZArt(best.card)}<p>${two ? '最难得的共鸣' : '想到一处'}<b>${best.who.map(badge).join('')} +${two ? 3 : 2} 星</b>第 ${nth(best.card)} 张${two ? '，没有第三个人选' : ''}${all}</p></div>`;
+  }
+
+  /* 四轮里最难得的一张，放在总榜 */
+  function treasure() {
+    const best = rarest(game.rounds);
+    if (!best) return '';
+    const two = best.who.length === 2;
+    return `<div class="finest treasure">${XZArt(best.card)}<p>${two ? '这局最难得的共鸣' : '这局最难得的一张'}<b>${best.who.map(badge).join('')} +${two ? 3 : 2} 星</b>第 ${best.i + 1} 轮“${best.word}”，${two ? `只有${names(best.who)}想到了它` : `${names(best.who)}都想到了它`}</p></div>`;
   }
 
   /* 总分和名次变化，从第二轮起显示 */
@@ -768,7 +786,7 @@
     if ($('result').dataset.key === key) return;
     $('result').dataset.key = key;
     if (at === 'final') {
-      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol>${filedLine()}${daily() ? dayBox() : ''}<h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol><h2>逐轮回看</h2>` +
+      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol>${filedLine()}${treasure()}${daily() ? dayBox() : ''}<h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol><h2>逐轮回看</h2>` +
         game.rounds.map((table, i) => {
           const { rows, log } = roundReport(table);
           const mine = G.humans(game).map(h => `${seatName(h)} ${scores(table.round)[h].total} 星`).join('，');
@@ -840,35 +858,59 @@
     $('previewPick').setAttribute('aria-disabled', true);
   }
 
-  /* 话头：给只有一人选的图配一个开口的问题。同一张图每次都一样。 */
-  const TALK = [
-    (a, b, w) => `${a}，这张哪里让你想到“${w}”？`,
-    (a, b, w) => `${b}先猜猜，${a}为什么选它？`,
-    (a, b, w) => `${a}，你先看到的是画里的什么？`,
-    (a, b, w) => `${b}，要是给它换个词，你会写什么？`
-  ];
-  const FAR_TALK = [
-    ['发消息问问朋友：看到这张，会想到什么？', '问问朋友，这张哪里有意思？'],
-    ['跟朋友说说你是怎么想到它的', '猜猜朋友先看到的是什么，再去问']
-  ];
-  function talk({ card, who, bets }, word) {
-    if (far()) return who[0] === game.far.me && bets.length ? '你最有把握的就是它。发给朋友，问问当时怎么看'
-      : FAR_TALK[Math.floor(XZAI.chance(game.seed, card) * 2)][Number(who[0] !== game.far.me)];
-    const a = seatName(who[0]), b = seatName(1 - who[0]);
-    return bets.length ? `${a}最有把握的就是它。${b}，你当时看到了什么？` : TALK[Math.floor(XZAI.chance(game.seed, card) * TALK.length)](a, b, word);
-  }
+  /* 话头：同一张图每次都从同一句开始 */
+  const asks = (x, table) => XZTalk.questions(x, { word: table.topic.word, seed: game.seed, names: [0, 1].map(seatName), me: far() ? game.far.me : null });
 
+  /* 图片墙：上面是两人都选的，下面左右各是一个人的世界。live 是刚揭晓的这轮，点图可以放大了聊。 */
   function pairReport(table, live) {
     const all = XZPair.pages(table), both = all.filter(x => x.points), lone = all.filter(x => !x.points);
-    const list = both.map(x => `<li>${XZArt(x.card)}<span>${describePair(x, table)}</span></li>`).join('');
-    const rest = lone.map(x => {
+    const tile = x => {
       const kept = table.keep === x.card;
-      return `<li>${XZArt(x.card)}<span>${badge(x.who[0])} 只有${seatName(x.who[0])}选${x.bets.length ? '，还押了它' : ''}${live ? `<small>${talk(x, table.topic.word)}</small>` : ''}</span>${live
-        ? `<button type="button" class="keep" data-keep="${x.card}" aria-pressed="${kept}" aria-label="${kept ? '放回' : '收下'}第 ${nth(x.card, table)} 张">${kept ? '✓ 已收' : '收下'}</button>` : kept ? '<em>聊过后收下</em>' : ''}</li>`;
+      const note = x.points ? `${x.bets.length === 2 ? '都押中' : x.bets.length ? `${names(x.bets)}押中` : ''} ＋${x.points}` : kept ? '✓ 已收下' : x.bets.length ? '押了它' : '';
+      const body = `${XZArt(x.card)}${note ? `<span class="tag">${note}</span>` : ''}`;
+      return live ? `<button type="button" class="tile${kept ? ' kept' : ''}" data-talk="${x.card}" aria-label="${describePair(x, table)}${kept ? '，已收下' : ''}。放大了聊">${body}</button>`
+        : `<div class="tile${kept ? ' kept' : ''}" role="img" aria-label="${describePair(x, table)}">${body}</div>`;
+    };
+    const first = lone.find(x => x.bets.length) || lone[0] || both[0];
+    const worlds = [...(far() ? [game.far.me, 1 - game.far.me] : [0, 1])].map(s => {
+      const own = lone.filter(x => x.who[0] === s);
+      return `<section><h2>${badge(s)} ${seatName(s)}的世界</h2><div class="wall ${own.length > 2 ? 'w2' : 'w1'}">${own.map(tile).join('')}</div></section>`;
     }).join('');
-    return `<h2>想到一处</h2>${both.length ? `<ol class="log">${list}</ol>` : '<p class="soft">这轮没有重合。下面这些图正好聊聊。</p>'}` +
-      (lone.length ? `<h2>各有所见</h2>${live ? `<p class="soft">${far() ? '可以收下一张作纪念，不计分，只留在你这边。' : '聊一聊，可以一起收下一张。只作纪念，不计分。'}</p>` : ''}<ol class="log">${rest}</ol>` : '');
+    return `<h2>心有灵犀${both.length ? `<small>${both.length} 张</small>` : ''}</h2>${both.length ? `<div class="wall ${['', 'solo', 'w2', 'w3', 'w2'][both.length]}">${both.map(tile).join('')}</div>` : '<p class="soft">这轮没有重合。下面这些图正好聊聊。</p>'}`
+      + (live ? `<button type="button" class="opener" data-talk="${first.card}">${XZArt(first.card)}<span><b>${asks(first, table)[0]}</b>点开，看着大图聊</span></button>` : '')
+      + (lone.length ? `<div class="worlds">${worlds}</div>${live ? `<p class="soft">哪张都能点开聊。${far() ? '只有一个人选的，可以收下一张作纪念，不计分，只留在你这边。' : '只有一个人选的，聊过后可以一起收下一张，作纪念，不计分。'}</p>` : ''}` : '');
   }
+
+  /* 放大了聊：大图、一个问题，可以换着问 */
+  let chatting = null, askAt = 0;
+  const chatCard = () => XZPair.pages(now()).find(x => x.card === chatting);
+  function openChat(card) {
+    chatting = card;
+    askAt = 0;
+    renderChat();
+    open($('chat'));
+  }
+  function renderChat() {
+    const x = chatCard(), list = asks(x, now()), kept = now().keep === x.card;
+    $('chatWord').textContent = now().topic.word;
+    $('chatArt').innerHTML = XZArt(x.card);
+    $('chatWho').innerHTML = `${x.who.map(badge).join('')} ${describePair(x)}`;
+    $('chatAsk').textContent = list[askAt % list.length];
+    $('chatKeep').textContent = x.points ? '聊好了' : kept ? '✓ 已收下，点此放回' : '收下这张';
+    if (x.points) $('chatKeep').removeAttribute('aria-pressed'); else $('chatKeep').setAttribute('aria-pressed', kept);
+  }
+  $('chatNext').addEventListener('click', () => { askAt++; renderChat(); });
+  $('chatClose').addEventListener('click', () => $('chat').close());
+  $('chatKeep').addEventListener('click', () => {
+    if (chatCard().points) return $('chat').close();
+    act({ type: 'keep', card: chatting });
+    render();
+    renderChat();
+  });
+  $('chat').addEventListener('close', () => {
+    settle();
+    $('result').querySelector(`.tile[data-talk="${chatting}"]`)?.focus({ preventScroll: true });
+  });
 
   /* 让分数有个参照：两个人都闭着眼选会得多少 */
   function luckLine(sum) {
@@ -1135,10 +1177,11 @@
 
   function renderDemo() {
     hint(XZDemo.line(game));
-    const { round } = now();
+    const { round } = now(), cues = XZDemo.cues(game);
+    now().topic.cards.forEach((c, i) => $('grid').children[i].classList.toggle('cue', cues.includes(c)));
     if (!round) {
       $('minds').hidden = true;
-      return button('action', '锁定 3 张');
+      return button('action', cues.length ? `还差 ${cues.length} 张` : '锁定 3 张', !!cues.length);
     }
     if (!game.demo.path) {
       button('second', '先指第 3 张');
@@ -1167,9 +1210,27 @@
     button('action', shelf.page !== 'home' ? '回到牌局' : newcomer() ? '开始玩' : '回首页');
   }
 
+  /* 照着亮边点图，和按底部按钮一样往下走 */
+  function demoTap(card) {
+    const { round } = now(), cues = XZDemo.cues(game);
+    if (!cues.includes(card)) {
+      const mine = now().desk.picks.includes(card);
+      say(cues.length ? `${mine && !round ? '这张勾好了，' : ''}先点亮着边的图` : round ? '点下面的按钮，看下一步' : '三张都勾好了，点下面的按钮锁定', true);
+      return render();
+    }
+    if (round) return demoNext(game.seq, !game.demo.path && card === now().topic.cards[2]);
+    game = XZDemo.tick(game, card);
+    notice = null;
+    render();
+  }
+
   function demoNext(seq, aside) {
     if (seq !== game.seq) return;
     const { round } = now();
+    if (!round && XZDemo.cues(game).length) {
+      say('先点亮着边的图', true);
+      return render();
+    }
     if (page === 'result') {
       if (!aside) {
         const first = newcomer();
@@ -1191,7 +1252,7 @@
   /* ---- 操作 ---- */
 
   function toggle(card) {
-    if (game.demo) return demoOnly();
+    if (game.demo) return demoTap(card);
     if (viewer() === null) return { ok: false, reason: 'veiled' };
     const result = act({ type: 'toggle', card });
     if (result.reason === 'full') say(full(), true);
@@ -1199,15 +1260,9 @@
     return result;
   }
 
-  function demoOnly() {
-    say('示范里图是选好的，点下面的按钮继续', true);
-    render();
-    return { ok: false, reason: 'demo' };
-  }
-
   /* 点中一张自己的图作为准备，底部按钮再确认 */
   function aimAt(card) {
-    if (game.demo) return demoOnly();
+    if (game.demo) return demoTap(card);
     const { round } = now(), me = viewer();
     if (round.phase === 'done') return;
     if (round.turn !== me && !rushing) {
@@ -1477,12 +1532,8 @@
 
   /* 链接只含种子和难度。剪贴板用不了时，把链接显示出来供长按复制。 */
   $('result').addEventListener('click', async e => {
-    const keep = e.target.closest('[data-keep]');
-    if (keep) {
-      act({ type: 'keep', card: keep.dataset.keep });
-      render();
-      return $('result').querySelector(`[data-keep="${keep.dataset.keep}"]`).focus({ preventScroll: true });
-    }
+    const tile = e.target.closest('[data-talk]');
+    if (tile) return openChat(tile.dataset.talk);
     if (e.target.closest('[data-why]')) return showWhys(!whys);
     if (e.target.closest('[data-album]')) return openAlbum(themeNow());
     if (e.target.id === 'farSend') return navigator.share({ text: outText() }).catch(() => { /* 取消了 */ });

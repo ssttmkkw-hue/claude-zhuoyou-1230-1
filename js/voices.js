@@ -40,10 +40,42 @@
     旋律: '琴键一按就有调子|鸟叫也有高有低|雨点打着拍子|琴声会顺着水漂走|听着就想跟着哼|这首歌以前听过|高音在上，低音在下|歌声飘到画外去了',
     休息: '往床上一躺什么都不管|猫最懂怎么歇着|坐下来歇会儿|树底下最好打盹|累了就放心睡|暖洋洋的就困了|谁也别来吵|空着的地方正好躺下'
   };
+  /* 三名对手说话的样子，按席位排。see：看到了自己最在意的东西；off：这回是别的打动了自己；
+     join：想到第二层时怎么接；blank：看过了，没想到这个词。{t} 是画面依据，{w} 是提示词。 */
+  const MANNERS = [null, {
+    bio: '眼尖嘴快，看见什么就是什么', see: ['一眼就看到{t}', '伸手一指{t}'], off: '没找着眼熟的东西，倒是', join: '再说，', blank: '只看到{t}，和“{w}”对不上'
+  }, {
+    bio: '先问心里什么感觉，再看画了什么', see: ['心里先觉得{t}', '看了一会儿，觉得{t}'], off: '没太多感觉，倒是', join: '而且，', blank: '只觉得{t}，不像“{w}”'
+  }, {
+    bio: '爱退远一步看，在意东西怎么摆', see: ['退远一步看，画面{t}', '眯起眼看，画面{t}'], off: '不看怎么摆了，', join: '细想，', blank: '留意到画面{t}，没往“{w}”上想'
+  }];
+  const TOLD = { thing: '看到', mood: '觉得', view: '留意到画面' };
+  const fill = (text, t, w) => text.replace('{t}', t.join('、')).replace('{w}', w);
+  /* 选了它：依据全部来自这张图的标注。hits 按这一席看重的次序排，每项是 [哪一组, 关联项]。
+     used 是这张图上已经有人说或准备说的联想，main 是这一席准备先说的，都由 share 排好。 */
+  function tell(seat, word, card, own, hits, used = new Set(), main = hits[0][1]) {
+    const m = MANNERS[seat], lead = hits.filter(([g]) => g === hits[0][0]).map(([, t]) => t), next = hits.find(([g, t]) => g !== hits[0][0] && !used.has(t));
+    if (next) used.add(next[1]);
+    const head = hits[0][0] === own ? fill(m.see[Math.floor(root.XZAI.chance(word, card, seat, 'say') * m.see.length)], lead) : `${m.off}${TOLD[hits[0][0]]}${lead.join('、')}`;
+    const say = t => table[word][t];
+    return `${head}${next ? `，又${TOLD[next[0]]}${next[1]}` : ''}：“${say(main)}。${next ? `${m.join}${say(next[1])}。` : ''}”`;
+  }
+  /* 几个人都选了同一张图时，先各认一句，尽量不撞。all 是各席的 hits，返回 { used, mains } */
+  function share(all) {
+    const used = new Set();
+    const mains = all.map(hits => {
+      const lead = hits.filter(([g]) => g === hits[0][0]), [, t] = lead.find(([, x]) => !used.has(x)) || lead[0] || [];
+      used.add(t);
+      return t;
+    });
+    return { used, mains };
+  }
+  const blank = (seat, word, seen) => fill(MANNERS[seat].blank, seen, word);
+
   const table = {};
   for (const { word, links } of root.XZWords) {
     const lines = LINES[word].split('|');
     table[word] = Object.fromEntries(['thing', 'mood', 'view'].flatMap(g => links[g]).map((link, i) => [link, lines[i]]));
   }
-  root.XZVoices = { say: (word, link) => table[word][link], LINES };
+  root.XZVoices = { MANNERS, share, tell, blank, say: (word, link) => table[word][link], LINES };
 })(globalThis);

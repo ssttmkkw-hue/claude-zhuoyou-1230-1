@@ -56,6 +56,15 @@ test('独自最多但全中，不扣', () => {
   assert.deepEqual(totals(r), [8, 6, 2, 2]);
 });
 
+test('四席全都坠落：各自已得的星保留，只有黑暗席倒扣；独选没揭开的不计', () => {
+  const r = go(seal([[1, 2, 5], [1, 6], [2, 7], [8]]), [甲, 1], [乙, 6], [丙, 7], [丁, 8], [甲, 5]);
+  assert.equal(r.phase, 'done');
+  assert.deepEqual(r.fallen, [true, true, true, true]);
+  assert.equal(r.dark, 甲);
+  assert.deepEqual(totals(r), [2, 3, 0, 0], '甲得 3 扣 1；乙坠落仍留 3；第 2 张没人揭开，不计');
+  assert.deepEqual(r.revealed.includes(2), false);
+});
+
 test('四人都选仍各得 2；同分共享名次', () => {
   const r = go(seal([[1], [1], [1], [1]]), [甲, 1]);
   assert.deepEqual(totals(r), [2, 2, 2, 2]);

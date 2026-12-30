@@ -25,6 +25,26 @@ test('示范局的两条甲席路径与设计稿一致，每图只入账一次',
   }
 });
 
+test('示范局由玩家自己点：只认亮边的图，次序随意，每步都有提示', () => {
+  let g = D.create();
+  const { cards } = G.current(g).topic, nth = c => cards.indexOf(c) + 1;
+  assert.deepEqual(D.cues(g).map(nth), [1, 2, 3]);
+  assert.equal(D.tick(g, cards[4]), null);
+  for (const n of [3, 1, 2]) {
+    const seq = g.seq;
+    g = D.tick(g, cards[n - 1]);
+    assert.ok(g.seq > seq && D.line(g));
+    assert.equal(D.tick(g, cards[n - 1]), null, '勾过的不再认');
+  }
+  assert.deepEqual(D.cues(g), []);
+  g = D.seal(g);
+  assert.deepEqual(D.cues(g).map(nth), [1, 3]);
+  for (const path of [1, 3]) for (let s = D.choose(g, path); G.stage(s) === 'reveal'; s = D.step(s)) {
+    const turn = G.current(s).round.turn;
+    assert.deepEqual(D.cues(s).map(nth), turn === 0 ? [D.upcoming(s)] : []);
+  }
+});
+
 test('示范局用的是真实图片，九张不重复', () => {
   const { cards } = G.current(D.create()).topic;
   assert.equal(new Set(cards).size, 9);
