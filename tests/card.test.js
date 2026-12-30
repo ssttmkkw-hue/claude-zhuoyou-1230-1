@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-for (const f of ['rules', 'scenes', 'scenes2', 'scenes3', 'scenes4', 'features', 'data', 'ai', 'deal', 'game', 'pair', 'daily', 'record', 'qr', 'card']) require(`../js/${f}.js`);
+for (const f of ['rules', 'scenes', 'scenes2', 'scenes3', 'scenes4', 'scenes5', 'features', 'data', 'ai', 'deal', 'game', 'pair', 'daily', 'record', 'qr', 'card']) require(`../js/${f}.js`);
 const { XZPair: P, XZRecord: B, XZQR, XZCard, XZThemes } = globalThis;
 
 const T0 = Date.UTC(2026, 11, 31, 3);
@@ -126,7 +126,7 @@ test('最合拍的一类词：两类都玩够三轮、分得出高下才说', ()
 
 test('成绩图片：星数对得上，不露词和图，二维码是同一局；网址太长就不放', () => {
   const G = globalThis.XZGame, D = globalThis.XZDaily, URL0 = 'https://ssttmkkw-hue.github.io/claude-zhuoyou-1230-1/';
-  for (const seed of ['27', '3-4294967295', 't3b-4294967295', 't4c-4294967295', 'd20270102']) for (const n of [1, 6]) {
+  for (const seed of ['27', '3-4294967295', 't3b-4294967295', 't4d-4294967295', 'd20270102']) for (const n of [1, 6]) {
     let g = G.create({ id: idAt(0), seed });
     const go = a => { const r = G.act(g, a); assert.ok(r.ok, r.reason); g = r.game; };
     while (G.stage(g) !== 'final') {

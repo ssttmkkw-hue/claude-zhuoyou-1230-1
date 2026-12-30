@@ -1,10 +1,11 @@
-/* 预审路线：把一册的三十六张图分给同组的四个词，每词九张，互不重图。
+/* 预审路线：把一册的图分给同组的四个词，每词九张，互不重图；连增页一起配，多出来的不用。
    运行：node tools/vet.js   每组列出几条推荐路线，选定后抄进 js/data.js
    node tools/vet.js 3 只重筛第三册，node tools/vet.js 0 2 只重筛第 2 组词（从 0 数起）。
-   node tools/vet.js 0 7 2 后面再写一个数，改用主题局那条更严的标准（见 even），数字不同结果也不同；第三册第 6 组用 3、第 7 组用 2 配成。
+   node tools/vet.js 0 7 2 后面再写一个数，改用主题局那条更严的标准（见 even），数字不同结果也不同；第三册第 6 组用 3、第 7 组用 2 配成（第 16 轮）。
+   第 17 轮的 FULL 都按 even 配：第 0–3、5 组用 1，第 4 组从 1、2、3、5 里各挑一条，第 6 组从 1、4 里挑，第 8 组从 1、3 里挑，第 7 组没动。
    除了合格，还要求好得星（见 yields），免得有的词怎么选都落空，所以慢，一组约五分钟。
    node tools/vet.js t3 给第 3 个主题单独配九宫格：每册三个词，除好得星外还要求和对手差距适中（见 even），后面可再写第几册。
-   前两册最早的路线（XZRoutes 前 24 条）没有这一条要求，留着给旧链接用。第三册连同增页一起配。
+   前两册最早的路线（XZRoutes 前 24 条）没有这一条要求，留着给旧链接用。
    judge、yields 也供测试复核已收录的题组。 */
 'use strict';
 for (const f of ['rules', 'features', 'data', 'ai', 'deal']) require(`../js/${f}.js`);
@@ -98,7 +99,7 @@ function search(words, pool, random, taste = short) {
   const size = Math.ceil(pool.length / 9), grids = Array.from({ length: size }, (_, i) => ids.slice(i * 9, i * 9 + 9));
   const price = i => words[i] ? cost(words[i], grids[i]) : 0;
   let costs = grids.map((_, i) => price(i));
-  const at = n => Math.floor(random() * n);   // 第三册有四十八张，最后一堆不足九张
+  const at = n => Math.floor(random() * n);   // 有增页时，最后一堆不足九张
   const sound = () => words.every((w, i) => !judge(w, grids[i]).length);
   for (let k = 0; k < steps; k++) {
     if (!costs.some(Boolean) && sound()) break;

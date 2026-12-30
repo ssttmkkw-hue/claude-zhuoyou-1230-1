@@ -1,4 +1,5 @@
-/* 话头：两人默契揭晓后，给每张图配几句可以开口问的话。只看这张图是谁选的、押没押、本轮的词，不参与计分。
+/* 话头：两人默契揭晓后，给每张图配几句可以开口问的话。先按画里具体的东西问（js/asks.js），再按谁选的、押没押、本轮的词问，
+   两种穿插着来，不参与计分。
    同一局同一张图每次从同一句开始，“换个问题”按顺序往后翻。 */
 (function (root) {
   'use strict';
@@ -50,7 +51,11 @@
       : both ? BOTH.map(f => f(word)) : LONE.map(f => f(a, b, word));
     pool.push(THEME[root.XZThemes.find(t => t.words.includes(word)).id]);
     const from = Math.floor(root.XZAI.chance(seed, card) * pool.length);
-    const list = [...pool.slice(from), ...pool.slice(0, from)];
+    const general = [...pool.slice(from), ...pool.slice(0, from)];
+    /* 画的两句先问哪句也由种子定。选图的人先答；都选了就不点名；不在一处时是拿去发给对方的 */
+    const own = root.XZAsks[card].split('|'), first = Math.floor(root.XZAI.chance(seed, card, 'own') * 2);
+    const ask = [own[first], own[1 - first]].map(q => far ? `问问朋友：${q}` : both ? q : `${a}，${q}`);
+    const list = [ask[0], general[0], ask[1], ...general.slice(1)];
     if (both || !bets.length) return list;
     return [far ? (who[0] === me ? '你最有把握的就是它。发给朋友，问问当时怎么看' : '朋友最有把握的就是它。问问当时看到了什么')
       : `${a}最有把握的就是它。${b}，你当时看到了什么？`, ...list];

@@ -1052,7 +1052,9 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     await p.tap(`.tile[data-talk=${ids[2]}]`); await p.settle();
     assert.equal(await p.text('#chatKeep'), '聊好了');
     assert.deepEqual(await p.js(AUDIT), []);
-    const heard = new Set();
+    const heard = new Set(), own = await p.js(`XZAsks["${ids[2]}"].split("|")`);
+    assert.ok(own.includes(await p.text('#chatAsk')), '头一句就问这张画');
+    await p.shot('64-pair-ask');
     for (let i = 0; i < 5; i++) { heard.add(await p.text('#chatAsk')); await p.tap('#chatNext'); }
     assert.equal(heard.size, 5);
     await p.tap('#chatKeep'); await p.settle();
@@ -1156,14 +1158,14 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     await p.tap('#menuOpen'); await p.settle();
     await p.tap('#menuHome'); await p.settle();
     await p.tap('#action'); await p.settle();
-    assert.ok((await next()).every(c => Number(c.slice(1)) <= 36), '再下一局是第一册');
+    assert.ok((await next()).map(c => Number(c.slice(1))).every(n => n <= 36 || (n > 120 && n <= 126)), '再下一局是第一册，连同它的增页');
     assert.equal(new Set(words).size, 6, '词没有重样');
     await p.close();
   });
 }
 
-for (const [w, h, seed] of [[320, 568, '3-7'], [390, 664, '3-7'], [430, 932, '3-7'], [320, 568, '3b-1'], [390, 844, '3b-1'], [430, 932, '3b-1']]) {
-  test(`${w}×${h}：第三册（${seed}）走完四轮，刷新恢复；大图、结算、总榜都放得下`, async () => {
+for (const [w, h, seed] of [[320, 568, '3-7'], [390, 664, '3-7'], [430, 932, '3-7'], [390, 844, '3b-1'], [430, 932, '3c-1'], [320, 568, '1c-1'], [390, 844, '2c-1']]) {
+  test(`${w}×${h}：整册（${seed}）走完四轮，刷新恢复；大图、结算、总榜都放得下`, async () => {
     const p = await openPage(w, h, { seed, start: null });
     await p.tap('#action'); await p.settle();
     const seen = [], words = [];
@@ -1193,10 +1195,13 @@ for (const [w, h, seed] of [[320, 568, '3-7'], [390, 664, '3-7'], [430, 932, '3-
       await p.tap('#action'); await p.settle();
     }
     assert.equal(new Set(seen).size, 36);
-    assert.ok(seen.every(c => Number(c.slice(1)) > 72));
-    assert.ok(words.includes('家'));
-    if (seed.startsWith('3b')) assert.ok(seen.filter(c => Number(c.slice(1)) > 108).length >= 5, '碰得到增页里的新图');
-    else assert.ok(seen.every(c => Number(c.slice(1)) <= 108), '旧链接里没有新图');
+    assert.equal(new Set(words).size, 4);
+    /* 每册原有的图号、增页的图号、每局至少几张新图；'3-' 是旧链接，不该有新图 */
+    const [from, extra, least] = { 1: [1, [121, 126], 2], 2: [37, [127, 132], 2], 3: [73, [109, 120], 5] }[seed[0]];
+    const no = seen.map(c => Number(c.slice(1))), fresh = no.filter(n => n >= extra[0] && n <= extra[1]);
+    assert.ok(no.every(n => (n >= from && n < from + 36) || fresh.includes(n)), '只用这一册的图');
+    if (seed[1] === '-') assert.equal(fresh.length, 0, '旧链接里没有新图');
+    else assert.ok(fresh.length >= least, '碰得到增页里的新图');
     assert.deepEqual(await p.js(AUDIT), []);
     await p.close();
   });
@@ -1348,7 +1353,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     }
     /* 每轮两张重合；第 1、3、4 轮都押第 1 张得 4 分，第 2 轮甲押第 2 张，两人都押中也得 4 分 */
     assert.match(await b.text('#hint'), /四轮共 16 分/);
-    assert.match(await b.text('.filed'), /图鉴新收 8 张，现有 8 \/ 120/);
+    assert.match(await b.text('.filed'), /图鉴新收 8 张，现有 8 \/ 132/);
     assert.deepEqual(await b.js(AUDIT), []);
     await b.shot('85-far-final');
     const reply = await grab(b);
@@ -1402,7 +1407,7 @@ test('异地链接残缺时说明并照常可玩；先玩别的；战绩可清�
   await q.tap('#albumClear'); await q.settle();
   assert.equal(await q.isOpen('album'), true);
   await q.tap('#albumClear'); await q.settle();
-  assert.match(await q.text('#albumOpen'), /0 \/ 120/);
+  assert.match(await q.text('#albumOpen'), /0 \/ 132/);
   await p.close();
 });
 
@@ -1684,9 +1689,9 @@ test('备份与合并：复制、贴到另一个浏览器、残缺的说明、�
   await q.tap('#backupCopy'); await q.settle();
   assert.equal(await q.js('document.getElementById("backupText").value'), text, '复制不了时给出原文');
   await q.tap('#albumClose'); await q.settle();
-  assert.match(await q.text('#albumOpen'), /2 \/ 120/);
+  assert.match(await q.text('#albumOpen'), /2 \/ 132/);
   await q.reload(); await q.settle();
-  assert.match(await q.text('#albumOpen'), /2 \/ 120/);
+  assert.match(await q.text('#albumOpen'), /2 \/ 132/);
   await q.close();
 });
 
@@ -1735,13 +1740,13 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     assert.match(await p.text('#albumRows'), /一个人玩，标准1 局/);
     await p.tap('#albumClose'); await p.settle();
     await p.tap('#action'); await p.settle();
-    assert.match(await wordsOf(), /^t3c-/, '换题再来');
+    assert.match(await wordsOf(), /^t3d-/, '换题再来');
     assert.ok(!words.includes(await p.text('#word')), '没有马上碰到刚玩过的词');
     await p.tap('#menuOpen'); await p.settle(); await p.tap('#menuHome'); await p.settle();
     await p.tap('#themeOpen'); await p.settle();
     await p.tap('[data-theme="-1"]'); await p.settle();
     await p.tap('#action'); await p.settle();
-    assert.match(await wordsOf(), /^(1b|2b|3b)-/);
+    assert.match(await wordsOf(), /^[123]c-/);
     await p.close();
   });
 }
@@ -1805,7 +1810,7 @@ test('主题局发给朋友：首页说明主题，词图相同；两人默契�
   for (const way of ['#waysHere', '#waysFar']) {
     await q.tap('#third'); await q.settle();
     await q.tap(way); await q.settle();
-    assert.match(await seedOf(), /^t4c-/);
+    assert.match(await seedOf(), /^t4d-/);
     await q.tap('#menuOpen'); await q.settle();
     assert.equal(await q.text('#menuLevel'), '主题“心事”。');
     await q.tap('#menuHome'); await q.settle();
@@ -1924,7 +1929,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     assert.match(await p.text('#albumRecord'), /和名字正好有八个字的 2 局/);
     await p.tap('#bookMine'); await p.settle();
     await check();
-    assert.equal(await p.text('#albumCount'), '16 / 120');
+    assert.equal(await p.text('#albumCount'), '16 / 132');
     assert.equal(await p.js('document.querySelectorAll("#albumTabs button").length'), 5);
     await p.reload(); await p.settle();
     assert.match(await p.text('#matesBox'), /记在“名字正好有八个字”名下/);
