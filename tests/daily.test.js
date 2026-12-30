@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { playOut, PLAYERS } = require('../tools/balance.js');
-for (const f of ['pair', 'daily', 'record']) require(`../js/${f}.js`);
+for (const f of ['pair', 'daily', 'pack', 'record']) require(`../js/${f}.js`);
 const { XZDaily: D, XZDeal, XZGame: G, XZRecord: B, XZRules: R } = globalThis;
 
 const FIRST = 'd20261230';

@@ -116,6 +116,23 @@
     return sum;
   }
 
+  /* 这一局以前，两人默契里翻开过哪些图：{ 图: { times 几次, word 上回和 who 一起看到时配的词 } }。
+     没写名字就不知道是不是同一个人，word 留空。只看最近的 LOOK 局，免得局数多了要算很久。 */
+  const LOOK = 40;
+  function shown(book, game, who = '') {
+    const began = parseInt(game.id, 36), out = {};
+    for (const g of book.games.filter(g => paired(g) && g.met && parseInt(g.at, 36) < began).slice(-LOOK)) {
+      const list = hands(g)?.map(t => ({ word: t.word, cards: new Set(t.hands.flatMap(h => h.picks)) }))
+        || g.met.map(t => ({ word: t.w, cards: new Set([...t.c, ...(t.k ? [t.k] : [])]) }));
+      for (const { word, cards } of list) for (const c of cards) {
+        const had = out[c] ||= { times: 0, word: '' };
+        had.times++;
+        if (who && g.who === who) had.word = word;
+      }
+    }
+    return out;
+  }
+
   /* 最合拍的一类词：至少两类各玩过三轮，而且分得出高下才说 */
   function closest({ themes }) {
     const list = themes.filter(t => t.rounds >= 3).map(t => ({ name: t.name, mean: t.hits / t.rounds })).sort((a, b) => b.mean - a.mean);
@@ -177,25 +194,21 @@
     return rows.filter(([, list]) => list.length).map(([name, list, tell]) => ({ name, count: list.length, text: tell(list) }));
   }
 
-  /* ---- 备份：一段文字，带校验。换手机或换浏览器时贴过去，和那边的记录合并。 ---- */
-  const HEAD = 'XZ1', SUM = 7;
+  /* ---- 备份：一段文字，带校验。换手机或换浏览器时贴过去，和那边的记录合并。
+     XZ2 是压短的（js/pack.js）；第 18 轮以前复制的 XZ1 是整段 JSON，只认不写。 ---- */
+  const SUM = 7;
   const sumOf = body => Math.floor(root.XZAI.chance('backup', body) * 36 ** 6).toString(36).padStart(SUM, '0');
   function backup(book) {
-    const bytes = new TextEncoder().encode(JSON.stringify(book));
-    let raw = '';
-    for (const b of bytes) raw += String.fromCharCode(b);
-    const body = btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    return `${HEAD}.${body}.${sumOf(body)}`;
+    const body = root.XZPack.pack(book);
+    return `XZ2.${body}.${sumOf(body)}`;
   }
+  const plainOf = body => new TextDecoder().decode(Uint8Array.from(atob(body.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
 
   /* 从一段文字里找出备份，前后多了别的话、中间被折行都不要紧；少了字或改了字返回 null */
   function restore(text) {
-    const m = new RegExp(`${HEAD}\\.([\\w-]+)\\.([0-9a-z]{${SUM}})`).exec(String(text).replace(/\s+/g, ''));
-    if (!m || sumOf(m[1]) !== m[2]) return null;
-    try {
-      const raw = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
-      return read(new TextDecoder().decode(Uint8Array.from(raw, c => c.charCodeAt(0))));
-    } catch { return null; }
+    const m = new RegExp(`XZ([12])\\.([\\w-]+)\\.([0-9a-z]{${SUM}})`).exec(String(text).replace(/\s+/g, ''));
+    if (!m || sumOf(m[2]) !== m[3]) return null;
+    try { return read(m[1] === '1' ? plainOf(m[2]) : JSON.stringify(root.XZPack.unpack(m[2]))); } catch { return null; }
   }
 
   /* 合并两份记录：同一题以本机的为准，图鉴把两边收的合到一起。合并几次结果都一样。 */
@@ -208,5 +221,5 @@
     return { book: { games, album }, games: games.length - Math.min(mine.games.length, MOST), cards: Object.keys(album).length - Object.keys(mine.album).length };
   }
 
-  root.XZRecord = { empty, add, read, summary, byWord, keyOf, find, nameOf, NAME, assign, seat, rename, carry, before, mates, hands, together, closest, backup, restore, merge };
+  root.XZRecord = { empty, add, read, summary, byWord, keyOf, find, nameOf, NAME, assign, seat, rename, carry, before, mates, hands, together, shown, closest, backup, restore, merge };
 })(globalThis);

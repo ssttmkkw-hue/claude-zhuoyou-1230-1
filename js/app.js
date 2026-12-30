@@ -875,8 +875,14 @@
     $('previewPick').setAttribute('aria-disabled', true);
   }
 
-  /* 话头：同一张图每次都从同一句开始 */
-  const asks = (x, table) => XZTalk.questions(x, { word: table.topic.word, seed: game.seed, names: [0, 1].map(seatName), me: far() ? game.far.me : null });
+  /* 话头：同一局里同一张图从同一句开始，以前的局里见过的就换一句打头 */
+  let shownKey = '', shownMap = {};
+  function shownBefore(card) {
+    const who = mateNow() || XZRecord.carry(book, game), key = `${game.id}|${who}|${book.games.length}`;
+    if (key !== shownKey) [shownKey, shownMap] = [key, XZRecord.shown(book, game, who)];
+    return shownMap[card];
+  }
+  const asks = (x, table) => XZTalk.questions(x, { word: table.topic.word, seed: game.seed, names: [0, 1].map(seatName), me: far() ? game.far.me : null, past: shownBefore(x.card) });
 
   /* 图片墙：上面是两人都选的，下面左右各是一个人的世界。live 是刚揭晓的这轮，点图可以放大了聊。 */
   function pairReport(table, live) {
@@ -1303,7 +1309,7 @@
     const text = XZRecord.backup(book);
     try {
       await navigator.clipboard.writeText(text);
-      $('backupNote').textContent = `已复制，共 ${text.length} 个字符。粘贴到备忘录或发给自己，别删改。`;
+      $('backupNote').textContent = `已复制，共 ${text.length} 个字符。粘贴到备忘录或发给自己，别删改。另一边若一直开着这个网页，先刷新再贴。`;
     } catch {
       $('backupText').hidden = false;
       $('backupText').readOnly = true;

@@ -137,6 +137,11 @@ const zoom = n => `[data-zoom="${n - 1}"]`;
 /* 可见按钮：至少 44×44、在视口内、中心点没被别的东西盖住；页面没有横向滚动 */
 const AUDIT = `(()=>{
   const scope = [...document.querySelectorAll('dialog[open]')].at(-1) || document, bad = [];
+  /* 大图的框要正好四比五，否则画会溢出画框 */
+  for (const e of scope.querySelectorAll('.big svg')) {
+    const r = e.getBoundingClientRect(), o = e.parentNode.getBoundingClientRect();
+    if (r.width && (Math.abs(r.height / r.width - 1.25) > .01 || r.width < 150 || r.left < o.left - 1 || r.top < o.top - 1 || r.right > o.right + 1 || r.bottom > o.bottom + 1)) bad.push('大图框 ' + r.width + 'x' + r.height);
+  }
   for (const b of scope.querySelectorAll('button')) {
     const r = b.getBoundingClientRect();
     if (!r.width || b.closest('details, .share, .log, .loghead, .albumbody')) continue;
@@ -1711,7 +1716,7 @@ test('备份与合并：复制、贴到另一个浏览器、残缺的说明、�
   await p.js('document.getElementById("backupCopy").scrollIntoView({ block: "center" })');
   await p.tap('#backupCopy'); await p.settle();
   const text = await p.js('window.copied');
-  assert.match(text, /^XZ1\./);
+  assert.match(text, /^XZ2\./);
   assert.match(await p.text('#backupNote'), /已复制/);
   await p.close();
   const q = await openPage(320, 568, { seed: '', start: null, before: onDay('2027-01-20', true) });
@@ -2145,7 +2150,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
 for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
   test(`${w}×${h}：几局合起来看：沿用名字与席位、补席位、改席位，两人的说法对得上，刷新后还在`, async () => {
     const { play, LEANERS } = require('../tools/pairs.js');
-    for (const f of ['daily', 'record']) require(`../js/${f}.js`);
+    for (const f of ['daily', 'pack', 'record']) require(`../js/${f}.js`);
     const { XZRecord: B, XZLean: L } = globalThis, [thing, look] = ['只认物件，杂念五成', '只认摆法，杂念五成'].map(k => LEANERS[k]);
     const at = hours => (Date.now() - hours * 36e5).toString(36);
     let book = B.empty();
@@ -2216,3 +2221,84 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     await p.close();
   });
 }
+
+/* 一小时前和小雨玩过第一册的另一局，这局会再碰到其中的图 */
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：再见到同一幅画：换一句打头，比一比上回配的词，刷新后不变；没见过的照常`, async () => {
+    const { play, LEANERS } = require('../tools/pairs.js');
+    for (const f of ['daily', 'pack', 'record', 'asks', 'talk']) require(`../js/${f}.js`);
+    const { XZRecord: B, XZPair: P, XZAsks } = globalThis, look = LEANERS['只认摆法，杂念五成'];
+    const past = { ...play('1c-1', [look, look]), id: (Date.now() - 36e5).toString(36) };
+    const book = B.add(B.empty(), past, '小雨', 0).book;
+    const met = new Map(past.rounds.flatMap(t => P.pages(t).map(x => [x.card, t.topic.word])));
+    const run = async text => {
+      const p = await openPage(w, h, { seed: '1c-2', start: '#third', query: '&mode=pair', before: `if (!localStorage.getItem('xinzhao-book')) localStorage.setItem('xinzhao-book', ${JSON.stringify(text)})` });
+      await pairPicks(p, [[1, 2, 3, 4], 1], [[2, 5, 6, 7], 2]);
+      await p.tap('#second'); await p.settle();
+      if (await p.text('#action') === '看这轮的默契') { await p.tap('#action'); await p.settle(); }
+      return p;
+    };
+    const firstOf = async (p, id) => {
+      await bring(p, `.tile[data-talk=${id}]`);
+      await p.tap(`.tile[data-talk=${id}]`); await p.settle();
+      assert.deepEqual(await p.js(AUDIT), []);
+      const list = [];
+      for (let i = 0; i < 4; i++) { list.push(await p.text('#chatAsk')); await p.tap('#chatNext'); }
+      return list;
+    };
+    const shut = async p => { await p.tap('#chatClose'); await p.settle(); };
+    const p = await run(JSON.stringify(book)), q = await run('{"games":[],"album":{}}');
+    const ids = await p.js('[...document.querySelectorAll("#result .tile")].map(e => e.dataset.talk)');
+    assert.equal(ids.length, 7);
+    const again = ids.filter(id => met.has(id));
+    assert.ok(again.length && again.length < 7, `${again.length} 张见过`);
+    let shot = false;
+    for (const id of [again[0], again.at(-1), ids.find(id => !met.has(id))]) {
+      const a = await firstOf(p, id);
+      if (met.has(id) && !shot) { shot = true; await p.shot('170-again'); }
+      await shut(p);
+      const b = await firstOf(q, id); await shut(q);
+      const body = list => list.find(s => XZAsks[id].split('|').some(k => s.endsWith(k)));
+      if (!met.has(id)) { assert.deepEqual(a, b); continue; }
+      assert.notEqual(body(a), body(b), '换了一句');
+      assert.ok(a.some(s => s.includes(met.get(id)) && s.startsWith('上回')), a.join());
+      assert.ok(!b.some(s => s.startsWith('上回')));
+      if (id === again[0]) {
+        await p.reload(); await p.settle();
+        if (await p.text('#action') === '看这轮的默契') { await p.tap('#action'); await p.settle(); }
+        assert.deepEqual(await firstOf(p, id), a, '刷新后还是这几句');
+        await shut(p);
+      }
+    }
+    await p.close(); await q.close();
+  });
+}
+
+test('三百局的备份：复制只有几千字，贴到另一边全都在；以前复制的旧备份也能贴', async () => {
+  for (const f of ['daily', 'pack', 'record']) require(`../js/${f}.js`);
+  const { XZRecord: B } = globalThis, { play, LEANERS } = require('../tools/pairs.js'), look = LEANERS['只认摆法，杂念五成'];
+  let book = B.empty();
+  for (let i = 0; i < 300; i++) book = B.add(book, { ...play(`${i % 3 + 1}c-${4e9 + i}`, [look, look]), id: (Date.now() - (300 - i) * 36e5).toString(36) }, i % 2 ? '小雨' : '阿青', i % 2).book;
+  const p = await openPage(390, 844, { seed: '', start: null, before: `${onDay('2027-01-20')};localStorage.setItem('xinzhao-book', ${JSON.stringify(JSON.stringify(book))})` });
+  await p.tap('#albumOpen'); await p.settle();
+  await bring(p, '#backupCopy'); await p.tap('#backupCopy'); await p.settle();
+  const text = await p.js('window.copied'), note = await p.text('#backupNote');
+  assert.ok(text.length < 10000, `${text.length} 字`);
+  assert.ok(note.includes(`共 ${text.length} 个字符`) && /先刷新/.test(note), note);
+  await p.shot('171-backup-long');
+  await p.close();
+  const q = await openPage(320, 568, { seed: '', start: null });
+  await q.tap('#albumOpen'); await q.settle();
+  const merge = async value => {
+    await bring(q, '#backupOpen'); await q.tap('#backupOpen'); await q.settle();
+    await q.js(`document.getElementById("backupText").value = ${JSON.stringify(value)}`);
+    await bring(q, '#backupMerge'); await q.tap('#backupMerge'); await q.settle();
+    return q.text('#backupNote');
+  };
+  assert.match(await merge(text), /多了 300 局/);
+  assert.deepEqual(JSON.parse(await q.js('localStorage.getItem("xinzhao-book")')).games, book.games);
+  const source = require('node:fs').readFileSync(path.join(__dirname, 'pack.test.js'), 'utf8');
+  assert.match(await merge(/XZ1\.[\w-]+\.\w+/.exec(source)[0]), /多了 1 局/);
+  assert.deepEqual(await q.js(AUDIT), []);
+  await q.close();
+});
