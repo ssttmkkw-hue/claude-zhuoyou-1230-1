@@ -130,10 +130,10 @@ const zoom = n => `[data-zoom="${n - 1}"]`;
 
 /* 可见按钮：至少 44×44、在视口内、中心点没被别的东西盖住；页面没有横向滚动 */
 const AUDIT = `(()=>{
-  const scope = document.querySelector('dialog[open]') || document, bad = [];
+  const scope = [...document.querySelectorAll('dialog[open]')].at(-1) || document, bad = [];
   for (const b of scope.querySelectorAll('button')) {
     const r = b.getBoundingClientRect();
-    if (!r.width || b.closest('details, .share, .log, .loghead')) continue;
+    if (!r.width || b.closest('details, .share, .log, .loghead, .albumbody')) continue;
     if (b.closest('.wall, .opener')) { if (r.width < 44 || r.height < 44 || r.left < 0 || r.right > innerWidth) bad.push('图片墙 ' + r.width + 'x' + r.height); continue; }
     const name = b.getAttribute('aria-label') || b.textContent;
     if (r.width < 44 || r.height < 44) bad.push(name + ' 太小 ' + r.width + 'x' + r.height);
@@ -1806,13 +1806,6 @@ test('主题局发给朋友：首页说明主题，词图相同；两人默契�
   await r.close();
 });
 
-/* 每一份都要查自己跑过的页面 */
-nodeTest('全程无控制台错误，也没有站外请求', () => {
-  assert.deepEqual(problems, []);
-  assert.ok(requests.length);
-  assert.deepEqual(requests.filter(u => !u.startsWith(origin + BASE) && !u.startsWith('data:') && u !== 'about:blank'), []);
-});
-
 test('自动揭图与逐步手点，最后的星数和存档里的指图次序完全一样；总榜重点展示最难得的一张', async () => {
   const play = async auto => {
     const p = await openPage(390, 844, { auto });
@@ -1837,4 +1830,131 @@ test('自动揭图与逐步手点，最后的星数和存档里的指图次序�
     return out;
   };
   assert.deepEqual(await play(true), await play(false));
+});
+
+/* 两人默契一路快进到图鉴。hands 是每轮两人的选图，按先手、后手的次序 */
+async function rushPair(p, hands = [[1, 2, 3, 4], [2, 3, 4, 5]]) {
+  for (let i = 0; i < 4; i++) {
+    await pairPicks(p, [hands[0], 2], [hands[1], 1]);
+    await p.tap('#second'); await p.settle();
+    await p.tap('#action'); await p.settle();
+  }
+  assert.equal(await p.text('#word'), '图鉴');
+}
+const drawn = async p => { for (let i = 0; i < 100 && !(await p.js('!!document.querySelector("#posterArt img")?.naturalWidth')); i++) await sleep(50); };
+const bring = (p, sel) => p.js(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: "center" })`);
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：默契图片：写名字、保存、发送；两人图鉴按人翻看、改名、刷新后还在`, async () => {
+    const p = await openPage(w, h, { seed: '1b-7', start: '#third', query: '&mode=pair' });
+    const check = async () => assert.deepEqual(await p.js(AUDIT), []);
+    await rushPair(p);
+    await check();
+    await p.shot('140-pair-final');
+    assert.match(await p.text('#matesBox'), /还没写和谁玩的，两人图鉴里一起收了 12 张/);
+    await bring(p, '#posterOpen');
+    await p.tap('#posterOpen'); await drawn(p); await p.settle();
+    await check();
+    assert.deepEqual(await p.js('(() => { const i = document.querySelector("#posterArt img"), r = i.getBoundingClientRect(); return [i.naturalWidth, i.src.slice(0, 22), r.width > 150, r.right <= innerWidth && r.bottom <= innerHeight] })()'), [1080, 'data:image/png;base64,', true, true]);
+    assert.match(await p.js('document.querySelector("#posterArt img").alt'), /我们俩，心照不宣，20 分，放了 12 张图/);
+    assert.equal(await p.js('document.getElementById("posterSend").hidden'), true, '不能直接发送时不露按钮');
+    /* 不是一张空白图：取几处像素，颜色要够多 */
+    assert.ok(await p.js(`(() => { const i = document.querySelector("#posterArt img"), c = document.createElement("canvas"); c.width = 108; c.height = 150; const x = c.getContext("2d"); x.drawImage(i, 0, 0, 108, 150); const d = x.getImageData(0, 0, 108, 150).data, s = new Set(); for (let k = 0; k < d.length; k += 4) s.add(d[k] >> 4 << 8 | d[k + 1] >> 4 << 4 | d[k + 2] >> 4); return s.size; })()`) > 60);
+    if (process.env.SHOTS && w === 390) fs.writeFileSync(path.join(process.env.SHOTS, 'poster.png'), Buffer.from((await p.js('document.querySelector("#posterArt img").src')).split(',')[1], 'base64'));
+    await p.shot('141-poster');
+    /* 写名字后重画 */
+    await p.tap('#posterWho'); await p.settle();
+    await check(); await p.shot('142-mate');
+    await p.js('document.getElementById("mateName").value = "  <b>小雨 "');
+    await p.tap('#mateSave'); await sleep(100); await drawn(p); await p.settle();
+    assert.match(await p.js('document.querySelector("#posterArt img").alt'), /我和<b>小雨/);
+    assert.equal(await p.js('document.querySelectorAll("#matesBox b").length'), 0);
+    /* 保存 */
+    await p.js('HTMLAnchorElement.prototype.click = function () { window.saved = [this.download, this.href.slice(0, 5)]; }');
+    await p.tap('#posterSave');
+    assert.deepEqual(await p.js('window.saved'), ['心照图鉴-默契.png', 'blob:']);
+    await p.tap('#posterClose'); await p.settle();
+    assert.equal(await p.js('document.querySelectorAll("#posterArt img").length'), 0);
+    /* 能发文件的手机：主按钮是发送 */
+    await p.js('navigator.canShare = d => d.files.length === 1; navigator.share = async d => { window.shared = [d.files[0].type, d.files[0].size > 20000, Object.keys(d).join()]; }');
+    await bring(p, '#posterOpen'); await p.tap('#posterOpen'); await drawn(p); await p.settle();
+    await check(); await p.shot('143-poster-send');
+    await p.tap('#posterSend'); await sleep(50);
+    assert.deepEqual(await p.js('window.shared'), ['image/png', true, 'files']);
+    await p.tap('#posterClose'); await p.settle();
+
+    /* 接着再来一局，名字沿用；图是另外一册 */
+    await p.reload(); await p.settle();
+    assert.match(await p.text('#matesBox'), /记在“<b>小雨”名下/);
+    await p.tap('#action'); await p.settle();
+    await rushPair(p, [[1, 2, 3, 4], [4, 5, 6, 7]]);
+    assert.match(await p.text('#matesBox'), /记在“<b>小雨”名下，两人图鉴里一起收了 16 张/);
+    /* 这局改记到别人名下，再翻两人图鉴 */
+    await bring(p, '[data-mate]'); await p.tap('[data-mate]'); await p.settle();
+    await p.js('document.getElementById("mateName").value = "名字正好有八个字"');
+    await p.tap('#mateSave'); await p.settle();
+    await bring(p, '.pairup [data-ours]'); await p.tap('.pairup [data-ours]'); await p.settle();
+    await check();
+    assert.equal(await p.js('document.getElementById("bookOurs").getAttribute("aria-pressed")'), 'true');
+    assert.deepEqual(await p.js('[...document.querySelectorAll("#albumTabs button")].map(b => b.textContent + b.getAttribute("aria-pressed"))'), ['和名字正好有八个字true', '和<b>小雨false']);
+    assert.equal(await p.js('document.querySelectorAll("#albumGrid button").length'), 4);
+    assert.equal(await p.js('[...document.querySelectorAll("#albumBody button, .pairup button")].every(b => !b.offsetWidth || (b.offsetWidth >= 44 && b.offsetHeight >= 44)) && document.getElementById("albumBody").scrollWidth <= document.getElementById("albumBody").clientWidth'), true);
+    await p.shot('144-ours');
+    await p.tap('#albumTabs button:last-child'); await p.settle();
+    assert.equal(await p.js('document.querySelectorAll("#albumGrid button").length'), 12);
+    await p.tap('#albumGrid button:first-child');
+    assert.match(await p.text('#albumNote'), /\d{4}年\d+月\d+日，为“.+”想到一处/);
+    assert.match(await p.text('#albumRows'), /一起想到 12 张不同的图最高 20 分，平均 20 分/);
+    await p.shot('145-ours-old');
+    /* 改名并到一起 */
+    await bring(p, '#mateRename'); await p.tap('#mateRename'); await p.settle();
+    await check();
+    await p.tap('#mateList button'); await p.settle();
+    assert.equal(await p.js('document.getElementById("albumTabs").hidden'), true, '只剩一个人就不用分页');
+    assert.equal(await p.js('document.querySelectorAll("#albumGrid button").length'), 16);
+    assert.match(await p.text('#albumRecord'), /和名字正好有八个字的 2 局/);
+    await p.tap('#bookMine'); await p.settle();
+    await check();
+    assert.equal(await p.text('#albumCount'), '16 / 108');
+    assert.equal(await p.js('document.querySelectorAll("#albumTabs button").length'), 5);
+    await p.reload(); await p.settle();
+    assert.match(await p.text('#matesBox'), /记在“名字正好有八个字”名下/);
+    /* 同题重玩：图片照样能做，但不另收 */
+    await p.tap('#second'); await p.settle();
+    await rushPair(p, [[1, 2, 3, 4], [6, 7, 8, 9]]);
+    assert.match(await p.text('#matesBox'), /这一题以前记过/);
+    await bring(p, '#posterOpen'); await p.tap('#posterOpen'); await drawn(p); await p.settle();
+    await check(); await p.shot('146-poster-none');
+    assert.equal(await p.js('document.getElementById("posterWho").hidden'), true);
+    await p.close();
+  });
+}
+
+test('默契图片：微信里只教长按；画不出来时说明；断网也能做；空的两人图鉴有说明', async () => {
+  const p = await openPage(390, 844, { seed: '1b-7', start: '#third', query: '&mode=pair', before: 'Object.defineProperty(navigator, "userAgent", { value: "x MicroMessenger/8.0" })' });
+  await p.s('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  await rushPair(p);
+  await bring(p, '#posterOpen'); await p.tap('#posterOpen'); await drawn(p); await p.settle();
+  assert.deepEqual(await p.js('["posterSave", "posterSend", "posterWho"].map(i => document.getElementById(i).hidden)'), [true, true, false]);
+  assert.match(await p.text('#posterNote'), /^长按图片，就能保存或发给朋友/);
+  assert.deepEqual(await p.js(AUDIT), []);
+  await p.tap('#posterClose'); await p.settle();
+  await p.js('HTMLCanvasElement.prototype.toDataURL = () => "data:,"');
+  await p.tap('#posterOpen'); await sleep(300);
+  assert.match(await p.text('#posterNote'), /截屏/);
+  await p.close();
+
+  const q = await openPage(320, 568, { seed: '', start: null });
+  await q.tap('#albumOpen'); await q.settle();
+  await q.tap('#bookOurs'); await q.settle();
+  assert.match(await q.text('#albumNote'), /每个人单独一份/);
+  assert.deepEqual(await q.js(AUDIT), []);
+  await q.shot('147-ours-empty');
+  await q.close();
+});
+
+/* 每一份都要查自己跑过的页面 */
+nodeTest('全程无控制台错误，也没有站外请求', () => {
+  assert.deepEqual(problems, []);
+  assert.ok(requests.length);
+  assert.deepEqual(requests.filter(u => !u.startsWith(origin + BASE) && !u.startsWith('data:') && u !== 'about:blank'), []);
 });

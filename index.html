@@ -100,6 +100,15 @@
   </div>
 </dialog>
 
+<dialog id="poster" aria-labelledby="posterTitle">
+  <div class="sheet">
+    <div class="bar"><h2 id="posterTitle">默契图片</h2><button type="button" id="posterClose" aria-label="关闭图片">✕</button></div>
+    <div class="posterart" id="posterArt"></div>
+    <p class="caption" id="posterNote" role="status"></p>
+    <div class="row"><button type="button" id="posterWho"></button><button type="button" id="posterSave">保存图片</button><button type="button" class="primary" id="posterSend">发送图片</button></div>
+  </div>
+</dialog>
+
 <dialog id="ways" aria-labelledby="waysTitle">
   <h2 id="waysTitle">两人默契</h2>
   <div class="choices">
@@ -126,13 +135,14 @@
 
 <dialog id="album" aria-labelledby="albumTitle">
   <div class="sheet">
-    <div class="bar"><h2 id="albumTitle">我的图鉴 <b id="albumCount"></b></h2><button type="button" id="albumClose" aria-label="关闭图鉴">✕</button></div>
-    <div class="tabs" id="albumTabs" role="group" aria-label="按主题翻看"></div>
+    <div class="bar"><h2 class="sr" id="albumTitle">图鉴</h2><div class="books" role="group" aria-label="翻哪一本"><button type="button" id="bookMine">我的图鉴 <b id="albumCount"></b></button><button type="button" id="bookOurs">两人图鉴 <b id="oursCount"></b></button></div><button type="button" id="albumClose" aria-label="关闭图鉴">✕</button></div>
+    <div class="tabs" id="albumTabs" role="group" aria-label="翻到哪一页"></div>
     <p class="caption" id="albumNote" aria-live="polite"></p>
     <div class="albumbody" id="albumBody">
       <div class="albumgrid" id="albumGrid"></div>
       <h2 id="albumRecord">战绩</h2>
       <ul class="albumrows" id="albumRows"></ul>
+      <button type="button" class="quiet" id="mateRename" hidden></button>
       <p class="note">只存在这部手机的浏览器里。同一题重玩只记第一次。</p>
       <h2>备份与合并</h2>
       <p class="note">换手机或换浏览器时，把备份文字带过去，和那边的记录合到一起。</p>
@@ -146,6 +156,17 @@
       <button type="button" class="quiet" id="albumClear"></button>
     </div>
   </div>
+</dialog>
+
+<!-- 会叠在图片和图鉴上面，放在最后 -->
+<dialog id="mate" aria-labelledby="mateTitle">
+  <h2 id="mateTitle"></h2>
+  <p class="soft" id="mateNote"></p>
+  <div class="mates" id="mateList" role="group" aria-label="写过的名字"></div>
+  <form id="mateForm">
+    <input id="mateName" aria-label="对方的名字" placeholder="对方的名字，最多 8 个字" autocomplete="off" spellcheck="false" enterkeyhint="done">
+    <div class="row"><button type="button" id="mateBack">返回</button><button type="submit" class="primary" id="mateSave">记下</button></div>
+  </form>
 </dialog>
 
 <noscript>这个游戏需要开启 JavaScript。</noscript>
@@ -164,6 +185,8 @@
 <script src="js/record.js"></script>
 <script src="js/demo.js"></script>
 <script src="js/talk.js"></script>
+<script src="js/qr.js"></script>
+<script src="js/card.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

@@ -201,7 +201,7 @@ footer button { min-height: 52px; border-radius: 10px; font-size: 18px; }
 
 dialog { border: 0; padding: 0; color: var(--text); background: var(--ground); }
 dialog::backdrop { background: rgba(6, 16, 14, .78); }
-#preview, #album, #chat { width: 100%; max-width: 480px; height: 100vh; height: 100dvh; max-height: none; margin: 0 auto; }
+#preview, #album, #chat, #poster { width: 100%; max-width: 480px; height: 100vh; height: 100dvh; max-height: none; margin: 0 auto; }
 .sheet {
   height: 100%; display: flex; flex-direction: column; gap: 10px;
   padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
@@ -215,11 +215,11 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .caption { text-align: center; font-size: 15px; min-height: 42px; text-wrap: balance; }
 #previewPrev, #previewNext { width: 60px; font-size: 22px; }
 
-#confirm, #sealed, #menu, #ways, #themes, #day {
+#confirm, #sealed, #menu, #ways, #themes, #day, #mate {
   width: min(100% - 24px, 456px); max-width: none; margin: auto auto max(12px, env(safe-area-inset-bottom));
   padding: 18px 16px 16px; border-radius: 14px; background: #1d4139;
 }
-#confirm h2, #sealed h2, #menu h2, #ways h2, #themes h2, #day h2 { font-size: 20px; }
+#confirm h2, #sealed h2, #menu h2, #ways h2, #themes h2, #day h2, #mate h2 { font-size: 20px; }
 #confirm p { color: var(--soft); font-size: 15px; }
 .thumbs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 14px 0 18px; }
 .thumbs svg { border-radius: 4px; }
@@ -340,6 +340,23 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .albumrows { list-style: none; padding: 0; } .albumrows li { padding: 9px 0; border-bottom: 1px solid var(--raised); font-size: 15px; }
 .albumrows b, .albumrows span { display: block; } .albumrows b + span { font-size: 14px; color: var(--soft); }
 
+/* 两人图鉴、写名字、默契图片 */
+.books { display: flex; gap: 4px; min-width: 0; }
+.books button { padding: 0 8px; border-radius: 8px; font-size: 15px; white-space: nowrap; color: var(--soft); }
+.books b { margin: 0; font-family: inherit; font-size: 13px; color: var(--mark); font-variant-numeric: tabular-nums; }
+.books [aria-pressed="true"] { background: var(--raised); color: var(--text); font-weight: 700; box-shadow: inset 0 -3px 0 var(--mark); }
+#albumTabs:has([data-with]) { overflow-x: auto; } #albumTabs [data-with] { flex: none; padding: 0 12px; }
+.share #posterOpen { min-height: 52px; font-size: 17px; font-weight: 700; color: var(--mark); background: none; box-shadow: inset 0 0 0 2px var(--mark); }
+.pairup { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #matesBox p { text-align: center; }
+#mate .soft { margin: 4px 0 12px; font-size: 14px; color: var(--soft); }
+.mates { display: flex; flex-wrap: wrap; gap: 8px; max-height: 30vh; overflow-y: auto; margin-bottom: 12px; }
+.mates button { padding: 0 14px; border-radius: 22px; background: var(--raised); font-size: 16px; }
+#mateName { width: 100%; min-height: 48px; margin-bottom: 12px; padding: 0 12px; font: inherit; font-size: 17px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: none; }
+#mateName::placeholder { color: var(--soft); opacity: 1; } #mateBack { padding: 0 20px; }
+.posterart { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
+.posterart img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+#poster .row button { flex: 1; font-size: 16px; white-space: nowrap; }
+
 /* 每日一题与备份 */
 #day .soft { margin-top: 4px; font-size: 14px; color: var(--soft); }
 .days { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 12px 0; }
@@ -372,5 +389,5 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
   .grid { gap: 10px; } .result { max-width: 640px; }
   #side h2 { font-size: 16px; line-height: 44px; } #side .rules { margin: 0; font-size: 15px; gap: 10px; }
   .hits .badge { width: 26px; height: 26px; font-size: 15px; }
-  #confirm, #sealed, #menu, #ways, #themes, #day { margin: auto; } #preview, #album, #chat { max-width: 640px; }
+  #confirm, #sealed, #menu, #ways, #themes, #day, #mate { margin: auto; } #preview, #album, #chat, #poster { max-width: 640px; }
 }

@@ -150,7 +150,7 @@
   readBook();
   function file() {
     readBook();
-    const r = XZRecord.add(book, game);
+    const r = XZRecord.add(book, game, pair() ? XZRecord.carry(book, game) : '');
     book = r.book;
     filed = { id: game.id, ...r };
     if (r.counted) writeBook();
@@ -938,7 +938,7 @@
       }).join('');
       const found = game.rounds.flatMap(t => XZPair.pages(t).filter(x => x.points));
       const hit = found.reduce((n, x) => n + x.bets.length, 0);
-      box.innerHTML = `<div class="crest"><b>${XZPair.title(sum)}</b><p>${found.length} 张想到一处，八次押图中了 ${hit} 次。</p><p class="soft">${luckLine(sum)}</p>${filedLine()}</div>${reply ? farShare('朋友还没看到结果。把链接发回去，对方点开就能看。') : ''}${album}
+      box.innerHTML = `<div class="crest"><b>${XZPair.title(sum)}</b><p>${found.length} 张想到一处，八次押图中了 ${hit} 次。</p><p class="soft">${luckLine(sum)}</p>${filedLine()}</div>${matesBox()}${reply ? farShare('朋友还没看到结果。把链接发回去，对方点开就能看。') : ''}${album}
         <h2>逐轮回看</h2>${game.rounds.map((t, i) => `<details><summary>第 ${i + 1} 轮 <b>${t.topic.word}</b> ${XZPair.points(t)} 分</summary>${pairReport(t)}</details>`).join('')}
         ${far() ? '' : '<div class="share"><p>发给另一对朋友，看谁更合拍。</p><button type="button" id="share">复制这局的链接</button><input id="shareUrl" readonly aria-label="这局的链接" hidden></div>'}`;
     } else {
@@ -950,6 +950,110 @@
     box.dataset.key = key;
     box.scrollTop = again ? top : 0;
   }
+
+  /* ---- 和谁玩的、做成图片 ---- */
+
+  const esc = t => t.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const dateOf = at => { const d = new Date(parseInt(at, 36)); return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`; };
+  /* 这局在战绩里的那一条；同题重玩的不另记，就没有 */
+  const entryNow = () => XZRecord.find(book, game);
+  const mateNow = () => entryNow()?.who || '';
+  const matesOf = who => XZRecord.mates(book).find(m => m.who === who);
+  /* 总结里的一块：做图片、写名字、翻两人图鉴 */
+  function matesBox() {
+    const entry = entryNow(), who = mateNow(), got = entry && matesOf(who).cards.length;
+    return `<div class="share" id="matesBox"><button type="button" id="posterOpen">做成图片，发给朋友</button>${entry ? `<p>${who ? `这局记在“${esc(who)}”名下，` : '还没写和谁玩的，'}两人图鉴里一起收了 ${got} 张。</p>
+      <div class="pairup"><button type="button" data-mate>${who ? '换个名字' : '写上名字'}</button><button type="button" data-ours>翻两人图鉴</button></div>` : '<p>这一题以前记过，两人图鉴里不重复收。</p>'}</div>`;
+  }
+
+  /* 面板问的是哪一处：{ key } 是一局，{ from } 是把一个人名下的全部改名 */
+  let naming = null;
+  function openMate(target) {
+    naming = target;
+    readBook();
+    const old = target.key ? mateNow() : target.from, known = XZRecord.mates(book).map(m => m.who).filter(w => w && w !== old);
+    $('mateTitle').textContent = target.key ? '这局和谁玩的' : old ? `给“${old}”改名` : '没写名字的都记给谁';
+    $('mateNote').textContent = `${target.key ? '同一个人的图收在一起。' : '改成已有的名字，两份就并到一起。'}名字只留在这部手机、你做的图片和备份文字里。`;
+    $('mateList').hidden = !known.length;
+    $('mateList').innerHTML = known.map(w => `<button type="button">${esc(w)}</button>`).join('');
+    $('mateName').value = old;
+    $('mateSave').textContent = '记下';
+    open($('mate'));
+    if (!known.length) $('mateName').focus();
+  }
+  function nameMate(text) {
+    readBook();
+    const who = XZRecord.nameOf(text);
+    book = naming.key ? XZRecord.assign(book, naming.key, who) : XZRecord.rename(book, naming.from, who);
+    writeBook();
+    $('mate').close();
+    if ($('album').open) { shelfMate = who; renderAlbum(); }
+    if ($('matesBox')) $('matesBox').outerHTML = matesBox();
+    if ($('poster').open) drawPoster();
+  }
+  $('mateForm').addEventListener('submit', e => { e.preventDefault(); nameMate($('mateName').value); });
+  $('mateList').addEventListener('click', e => { if (e.target.closest('button')) nameMate(e.target.textContent); });
+  $('mateBack').addEventListener('click', () => $('mate').close());
+
+  /* 微信里不能下载文件，只能长按图片，所以始终给出真正的图片，按钮只是更快的办法 */
+  const inWechat = /MicroMessenger/i.test(navigator.userAgent);
+  let posterFile = null, posterNo = 0;
+  function openPoster() {
+    readBook();
+    open($('poster'));
+    drawPoster();
+  }
+  async function drawPoster() {
+    const mine = ++posterNo, who = mateNow();
+    posterFile = null;
+    $('posterArt').innerHTML = '';
+    $('posterNote').textContent = '正在画…';
+    $('posterWho').hidden = !entryNow();
+    $('posterWho').textContent = who ? '换名字' : '写名字';
+    $('posterSave').hidden = $('posterSend').hidden = true;
+    try {
+      const card = XZCard.build(game, { who, day: dateOf(entryNow()?.at || game.id), url: /^https?:/.test(location.protocol) ? base() : '' });
+      const art = new Image();
+      art.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(card.svg)}`;
+      await art.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = card.width;
+      canvas.height = card.height;
+      canvas.getContext('2d').drawImage(art, 0, 0, card.width, card.height);
+      /* 当场转好。toBlob 要等浏览器空下来才做，点完按钮可能迟迟没有图 */
+      const url = canvas.toDataURL('image/png');
+      if (!url.startsWith('data:image/png')) throw new Error('画不出来');
+      const bytes = Uint8Array.from(atob(url.split(',')[1]), c => c.charCodeAt(0));
+      if (mine !== posterNo || !$('poster').open) return;
+      posterFile = new File([bytes], '心照图鉴-默契.png', { type: 'image/png' });
+      const img = new Image();
+      img.src = url;
+      img.alt = `默契图片：${who ? `我和${who}` : '我们俩'}，${XZPair.title(XZPair.total(game))}，${XZPair.total(game)} 分，放了 ${card.count} 张图`;
+      $('posterArt').append(img);
+      const canSend = !!navigator.canShare?.({ files: [posterFile] });
+      $('posterSend').hidden = !canSend;
+      $('posterSave').hidden = inWechat;
+      $('posterSave').classList.toggle('primary', !canSend);
+      $('posterNote').textContent = `${canSend || !inWechat ? '也可以长按图片保存或转发。' : '长按图片，就能保存或发给朋友。'}图里露出了词和图，想请人做同一题，就先别发。`;
+    } catch {
+      if (mine === posterNo) $('posterNote').textContent = '这个浏览器画不出图片，可以截屏发给朋友';
+    }
+  }
+  $('posterWho').addEventListener('click', () => openMate({ key: entryNow().key }));
+  $('posterSave').addEventListener('click', () => {
+    if (!posterFile) return;
+    const a = document.createElement('a'), url = URL.createObjectURL(posterFile);
+    a.href = url;
+    a.download = posterFile.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  });
+  $('posterSend').addEventListener('click', () => {
+    if (posterFile) navigator.share({ files: [posterFile] }).catch(e => { if (e.name !== 'AbortError') $('posterNote').textContent = '没能发出去，请长按图片保存或转发'; });
+  });
+  $('posterClose').addEventListener('click', () => $('poster').close());
+  $('poster').addEventListener('close', () => { posterNo++; posterFile = null; $('posterArt').innerHTML = ''; settle(); });
+  $('mate').addEventListener('close', settle);
 
   /* ---- 异地默契：寄出邀请与回信 ---- */
 
@@ -989,8 +1093,11 @@
   /* ---- 我的图鉴 ---- */
 
   let leafing = -1;         // 图鉴正翻到哪个主题，-1 是全部
-  function openAlbum(at = -1) {
+  let ours = false, shelfMate = null;   // 是否在翻两人图鉴；翻的是和谁的那份
+  function openAlbum(at = -1, mate = null) {
     leafing = at;
+    ours = mate !== null;
+    shelfMate = mate;
     readBook();
     renderAlbum();
     resetBackup();
@@ -999,7 +1106,17 @@
   }
   function renderAlbum() {
     const rows = XZRecord.summary(book, leafing), cards = Object.keys(XZFeatures), got = Object.keys(book.album).length;
+    const mates = XZRecord.mates(book);
     $('albumCount').textContent = collected();
+    $('oursCount').textContent = new Set(mates.flatMap(m => m.cards.map(c => c.card))).size || '';
+    $('bookMine').setAttribute('aria-pressed', !ours);
+    $('bookOurs').setAttribute('aria-pressed', ours);
+    $('mateRename').hidden = $('albumTabs').hidden = true;
+    $('albumClear').hidden = !book.games.length && !got;
+    $('albumClear').textContent = '清空战绩与图鉴';
+    $('albumClear').dataset.sure = '';
+    if (ours) return renderOurs(mates);
+    $('albumTabs').hidden = false;
     $('albumNote').textContent = got ? '点一张图，看它对上过哪些词。' : '和别人想到一处的图会收在这里。走完一局就能收进第一批。';
     $('albumTabs').innerHTML = [{ name: '全部' }, ...XZThemes].map((t, i) => `<button type="button" data-shelf="${i - 1}" aria-pressed="${i - 1 === leafing}">${t.name}</button>`).join('');
     $('albumGrid').className = leafing < 0 ? 'albumgrid' : 'albumwords';
@@ -1008,10 +1125,39 @@
     else $('albumGrid').innerHTML = cards.sort((a, b) => !book.album[a] - !book.album[b]).map((c, i) => book.album[c]
       ? `<button type="button" data-leaf="${c}" aria-label="${XZScenes[c].alt}">${XZArt(c)}</button>` : `<span role="img" aria-label="第 ${i + 1} 格，还没收到">${i + 1}</span>`).join('');
     $('albumRows').innerHTML = rows.map(r => `<li><b>${r.name}</b><span>${r.count} 局。${r.text}</span></li>`).join('') || `<li><span>${leafing < 0 ? '还没有走完的牌局。' : '还没有走完这个主题的牌局。'}</span></li>`;
-    $('albumClear').hidden = !book.games.length && !got;
-    $('albumClear').textContent = '清空战绩与图鉴';
-    $('albumClear').dataset.sure = '';
   }
+  /* 两人图鉴：每个人一份，收两个人一起想到的图 */
+  const mateLabel = who => who ? `和${who}` : '没写名字';
+  function renderOurs(mates) {
+    const m = mates.find(x => x.who === shelfMate) || mates[0];
+    shelfMate = m?.who ?? null;
+    $('albumGrid').className = 'albumgrid';
+    $('albumGrid').innerHTML = $('albumRows').innerHTML = $('albumTabs').innerHTML = '';
+    if (!m) {
+      $('albumNote').textContent = '和朋友走完一局两人默契，一起想到的图会收在这里，每个人单独一份。';
+      $('albumRecord').textContent = '';
+      return;
+    }
+    $('albumTabs').hidden = mates.length < 2;
+    $('albumTabs').innerHTML = mates.map((x, i) => `<button type="button" data-with="${i}" aria-pressed="${x === m}">${esc(mateLabel(x.who))}</button>`).join('');
+    $('albumNote').textContent = m.cards.length ? '点一张图，看它是哪天、为哪个词想到一处的。' : m.blank ? '以前走完的局没记下是哪几张，再玩一局就开始收。' : '还没有一起想到的图。';
+    $('albumGrid').innerHTML = m.cards.map(({ card }) => `<button type="button" data-ours="${card}" aria-label="${XZScenes[card].alt}">${XZArt(card)}</button>`).join('');
+    const scores = m.games.map(g => g.score), best = XZRecord.closest(m), luck = (XZPair.PICKS ** 2 / 9).toFixed(1);
+    $('albumRecord').textContent = m.who ? `和${m.who}的 ${m.games.length} 局` : `没写名字的 ${m.games.length} 局`;
+    $('albumRows').innerHTML = `<li><b>一起想到 ${m.cards.length} 张不同的图</b><span>最高 ${Math.max(...scores)} 分，平均 ${Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)} 分${m.blank ? `。其中 ${m.blank} 局是以前走完的，没记下是哪几张` : ''}</span></li>`
+      + (best ? `<li><b>最合拍的是“${best.name}”</b><span>平均每轮 ${best.mean.toFixed(1)} 张想到一处；两人都闭着眼选，约 ${luck} 张</span></li>` : '')
+      + m.games.slice(-10).reverse().map(g => `<li><b>${g.score} 分，${XZPair.title(g.score)}</b><span>${[g.at && dateOf(g.at), g.kind === 'far' ? '异地' : '坐在一起', g.met?.map(r => r.w).join('、')].filter(Boolean).join('，')}</span></li>`).join('')
+      + (m.games.length > 10 ? '<li><span>只列最近 10 局，图和分数都按全部算。</span></li>' : '');
+    $('mateRename').hidden = false;
+    $('mateRename').textContent = m.who ? '改名或并到别人名下' : '给这些局写上名字';
+  }
+  $('mateRename').addEventListener('click', () => openMate({ from: shelfMate }));
+  for (const [id, on] of [['bookMine', false], ['bookOurs', true]]) $(id).addEventListener('click', () => {
+    ours = on;
+    renderAlbum();
+    $('albumBody').scrollTop = 0;
+  });
+
   /* 按词翻看：收得多的词在前，一张没有的并成一行 */
   function wordShelf() {
     const all = XZRecord.byWord(book, XZThemes[leafing].words), met = all.filter(w => w.cards.length).sort((a, b) => b.cards.length - a.cards.length);
@@ -1022,6 +1168,13 @@
       + (rest.length ? `<section><h3>还没对上</h3><p class="rest">${rest.join('、')}</p></section>` : '');
   }
   $('albumTabs').addEventListener('click', e => {
+    const m = e.target.closest('[data-with]');
+    if (m) {
+      shelfMate = XZRecord.mates(book)[m.dataset.with].who;
+      renderAlbum();
+      $('albumBody').scrollTop = 0;
+      return $('albumTabs').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+    }
     const b = e.target.closest('[data-shelf]');
     if (!b) return;
     leafing = Number(b.dataset.shelf);
@@ -1030,9 +1183,14 @@
     $('albumTabs').querySelector(`[data-shelf="${leafing}"]`).focus({ preventScroll: true });
   });
   $('albumGrid').addEventListener('click', e => {
-    const b = e.target.closest('[data-leaf]');
+    const b = e.target.closest('[data-leaf], [data-ours]');
     if (!b) return;
     for (const x of $('albumGrid').querySelectorAll('button')) x.setAttribute('aria-pressed', x === b);
+    if (b.dataset.ours) {
+      const { times } = matesOf(shelfMate).cards.find(c => c.card === b.dataset.ours);
+      $('albumNote').textContent = `${XZScenes[b.dataset.ours].alt}。${times.map(t => `${dateOf(t.at)}，为“${t.word}”想到一处`).join('；')}`;
+      return;
+    }
     $('albumNote').textContent = `${XZScenes[b.dataset.leaf].alt}。对上过：${book.album[b.dataset.leaf].join('、')}`;
   });
   $('albumClear').addEventListener('click', e => {
@@ -1536,6 +1694,9 @@
     if (tile) return openChat(tile.dataset.talk);
     if (e.target.closest('[data-why]')) return showWhys(!whys);
     if (e.target.closest('[data-album]')) return openAlbum(themeNow());
+    if (e.target.closest('[data-ours]')) return openAlbum(-1, mateNow());
+    if (e.target.closest('[data-mate]')) return openMate({ key: entryNow().key });
+    if (e.target.id === 'posterOpen') return openPoster();
     if (e.target.id === 'farSend') return navigator.share({ text: outText() }).catch(() => { /* 取消了 */ });
     if (e.target.id !== 'share') return;
     const url = `${base()}?seed=${encodeURIComponent(game.seed)}&${pair() ? 'mode=pair' : `level=${game.level}${game.rush ? '&rush=1' : ''}`}`;
