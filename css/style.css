@@ -79,6 +79,8 @@ main { flex: 1; min-height: 0; container-type: size; display: grid; grid-templat
 
 .revealing .word { font-size: 30px; }
 .revealing .hint { min-height: 40px; display: grid; place-items: center; text-wrap: balance; }
+.demoing .hint { min-height: 66px; font-size: 15px; line-height: 22px; display: grid; place-items: center; white-space: pre-line; color: var(--text); }
+.demoing .hint.warn { color: var(--mark); }
 .revealing .pick[aria-pressed="false"] > svg { opacity: .3; }
 .revealing .open .pick > svg, .revealing .public .pick > svg { opacity: 1 !important; }
 .revealing .open .pick { box-shadow: none; }
@@ -92,6 +94,17 @@ main { flex: 1; min-height: 0; container-type: size; display: grid; grid-templat
 }
 .hits .badge { width: 19px; height: 19px; }
 .fell { font-size: 12px; font-style: normal; font-weight: 700; margin-left: 2px; }
+
+.big { touch-action: pan-y pinch-zoom; }
+@media (prefers-reduced-motion: no-preference) {
+  .card.fresh .pick > svg { animation: unveil .28s ease-out; }
+  .card.fresh .hits > *, .seats.fresh em { animation: land .24s ease-out backwards; }
+  .card.fresh .hits > :nth-child(2) { animation-delay: .07s; }
+  .card.fresh .hits > :nth-child(3) { animation-delay: .14s; }
+  .card.fresh .hits > :nth-child(n+4) { animation-delay: .21s; }
+  @keyframes unveil { from { opacity: .3; } }
+  @keyframes land { from { opacity: 0; transform: scale(.4); } }
+}
 
 .result { width: 100%; height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 .result ol { list-style: none; padding: 0; }
@@ -108,6 +121,10 @@ main { flex: 1; min-height: 0; container-type: size; display: grid; grid-templat
 .log .miss { margin: 4px 0; padding: 8px; border-radius: 8px; background: var(--raised); }
 .log .miss small b { color: var(--mark); }
 .log .shut { color: var(--soft); } .shut svg { opacity: .45; }
+.rapport li { align-items: flex-start; } .rapport .badge { margin-right: -6px; } .pairs { display: flex; gap: 5px; margin-top: 6px; }
+.pairs svg { width: 36px; height: 45px; }
+.result .rules { padding-left: 1.2em; margin: 6px 0 0; font-size: 15px; color: var(--text); }
+.lesson { margin: 16px 0 8px; font-size: 16px; font-weight: 600; }
 .note { margin: 14px 0 8px; font-size: 13px; color: var(--soft); }
 
 .primary { background: var(--mark); color: var(--mark-ink); font-weight: 700; border-radius: 10px; }
@@ -164,6 +181,7 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 .home p { max-width: 21em; font-size: 16px; text-wrap: pretty; }
 .home .soft, .gate .soft { color: var(--soft); font-size: 14px; }
 .home .warnline { color: var(--mark); font-weight: 600; font-size: 14px; }
+.quiet { font-size: 15px; padding: 0 12px; color: var(--soft); text-decoration: underline; text-underline-offset: 4px; }
 #resume { width: 100%; color: var(--mark); font-weight: 700; }
 .fan { --h: min(34cqh, 42cqw, 200px); display: flex; justify-content: center; padding: 12px 0; }
 .fan svg { height: var(--h); width: calc(var(--h) * .8); border-radius: 8px; flex: none; margin: 0 calc(var(--h) * -.06); box-shadow: 0 0 0 3px var(--ground); }

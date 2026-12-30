@@ -109,6 +109,21 @@
       .sort((a, b) => a.rank - b.rank || a.seat - b.seat);
   }
 
+  /* 两席在已揭完的各轮里选到一起的图。only 是其中没有第三个人选的。 */
+  function rapport(game, a, b) {
+    const shared = [], only = [];
+    for (const { round } of game.rounds) {
+      if (!round || round.phase !== 'done') continue;
+      for (const card of round.cards) {
+        const who = [0, 1, 2, 3].filter(s => round.picks[s].includes(card));
+        if (!who.includes(a) || !who.includes(b)) continue;
+        shared.push(card);
+        if (who.length === 2) only.push(card);
+      }
+    }
+    return { a, b, shared, only };
+  }
+
   /* ---- 存档 ----
      只存种子、真人勾选和指图顺序，读档时从头按规则重放，任何一步不合规就整份作废。
      题库、标注或路线改过之后 STAMP 会变，旧档不再使用。 */
@@ -154,5 +169,5 @@
     } catch { return null; }
   }
 
-  root.XZGame = { ROUNDS, create, act, stage, actor, humans, isHuman, current, canSkip, totals, pack, unpack };
+  root.XZGame = { ROUNDS, create, act, stage, actor, humans, isHuman, current, canSkip, totals, rapport, pack, unpack };
 })(globalThis);
