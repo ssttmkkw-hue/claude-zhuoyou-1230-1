@@ -19,7 +19,7 @@
 
   function create({ id, seed, mode = 'solo', level = 'normal' }) {
     const rivals = [0, 1, 2, 3].filter(s => !HUMANS[mode].includes(s));
-    return openRound({ id: String(id), seed: String(seed), mode, level, seq: 0, over: false, rounds: [], topics: root.XZDeal.plan(seed, rivals, root.XZRoutes, level) });
+    return openRound({ id: String(id), seed: String(seed), mode, level, seq: 0, over: false, rounds: [], topics: root.XZDeal.plan(seed, rivals, undefined, level) });
   }
 
   /* pick 选图；reveal 揭图；scored 本轮结束；final 总榜 */
@@ -126,14 +126,13 @@
 
   /* ---- 存档 ----
      只存种子、真人勾选和指图顺序，读档时从头按规则重放，任何一步不合规就整份作废。
-     题库、标注或路线改过之后 STAMP 会变，旧档不再使用。 */
+     这一册的题库、标注或路线改过之后 stamp 会变，旧档不再使用。 */
   const VERSION = 2; // 对手选图的算法改动时也要加一，否则旧档重放会对不上
-  const STAMP = AI.chance(JSON.stringify([VERSION, root.XZWords, root.XZFeatures, root.XZRoutes]));
 
   function pack(game) {
     const now = current(game);
     return JSON.stringify({
-      stamp: STAMP, id: game.id, seed: game.seed, mode: game.mode, level: game.level, seq: game.seq,
+      stamp: root.XZDeal.stampOf(game.seed, VERSION), id: game.id, seed: game.seed, mode: game.mode, level: game.level, seq: game.seq,
       roundNo: game.rounds.length, stage: stage(game), actor: actor(game), draft: now.desk.picks,
       log: game.rounds.map(r => ({ sealed: r.sealed, moves: r.round ? r.round.ledger.map(e => e.card) : [] }))
     });
@@ -142,7 +141,7 @@
   function unpack(text) {
     try {
       const d = JSON.parse(text);
-      if (d.stamp !== STAMP || !HUMANS[d.mode] || !(d.log.length >= 1 && d.log.length <= ROUNDS)) return null;
+      if (d.stamp !== root.XZDeal.stampOf(d.seed, VERSION) || !HUMANS[d.mode] || !(d.log.length >= 1 && d.log.length <= ROUNDS)) return null;
       if (d.level !== undefined && !Object.hasOwn(AI.LEVELS, d.level)) return null; // 第 5 轮以前的存档没有难度，按标准读
       let game = create(d);
       const go = action => {

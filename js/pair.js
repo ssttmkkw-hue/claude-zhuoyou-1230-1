@@ -88,17 +88,17 @@
   }
 
   /* 存档只记种子和两人的动作，读档时按规则重放 */
-  const STAMP = root.XZAI.chance(JSON.stringify(['pair1', root.XZWords, root.XZFeatures, root.XZRoutes]));
+  const stampOf = seed => root.XZDeal.stampOf(seed, 'pair1');
   function pack(game) {
     return JSON.stringify({
-      stamp: STAMP, id: game.id, seed: game.seed, mode: 'pair', seq: game.seq, over: game.over, draft: current(game).desk.picks,
+      stamp: stampOf(game.seed), id: game.id, seed: game.seed, mode: 'pair', seq: game.seq, over: game.over, draft: current(game).desk.picks,
       log: game.rounds.map(({ sealed, shown, keep }) => ({ sealed, shown, keep }))
     });
   }
   function unpack(text) {
     try {
       const d = JSON.parse(text);
-      if (d.stamp !== STAMP || d.mode !== 'pair' || !Number.isInteger(d.seq) || !(d.log.length >= 1 && d.log.length <= ROUNDS)) return null;
+      if (d.stamp !== stampOf(d.seed) || d.mode !== 'pair' || !Number.isInteger(d.seq) || !(d.log.length >= 1 && d.log.length <= ROUNDS)) return null;
       let game = create(d);
       const go = action => {
         const r = act(game, action);

@@ -61,6 +61,17 @@ test('存档：每个状态都能原样读回，包括选到一半', () => {
   }
 });
 
+test('第二册：两种模式各二十局走完，存档原样读回；与第一册的指纹不同', () => {
+  for (const mode of ['solo', 'duo']) for (let i = 0; i < 20; i++) {
+    const g = playOut(mode, `2-${i}`, x => { if (i < 3) assert.deepEqual(G.unpack(G.pack(x)), x); });
+    assert.equal(new Set(g.rounds.flatMap(r => r.topic.cards)).size, 36);
+    assert.ok(g.topics.every(t => t.cards.every(c => Number(c.slice(1)) > 36)));
+  }
+  const d = JSON.parse(G.pack(start('solo', '2-1')));
+  assert.notEqual(d.stamp, JSON.parse(G.pack(start('solo', 1))).stamp);
+  assert.equal(G.unpack(JSON.stringify({ ...d, seed: '1' })), null, '换了册的存档作废');
+});
+
 test('存档被改坏、题库换过、内容不合规时一律作废', () => {
   let g = start('solo', 3);
   const cards = G.current(g).topic.cards;

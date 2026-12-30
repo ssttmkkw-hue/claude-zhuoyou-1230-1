@@ -1,4 +1,4 @@
-/* 预审路线：把三十六张图分给同组的四个词，每词九张，互不重图。
+/* 预审路线：把一册的三十六张图分给同组的四个词，每词九张，互不重图。
    运行：node tools/vet.js   每组列出几条推荐路线，选定后抄进 js/data.js
    judge 也供测试复核已收录的题组。 */
 'use strict';
@@ -38,14 +38,14 @@ function judge(word, cards, seeds = SEEDS) {
 module.exports = { judge, opposites };
 
 /* 随机换图爬山：每次交换两个词的一张图，只要总问题数不增加就接受 */
-function search(words, random, steps = 6000) {
+function search(words, pool, random, steps = 6000) {
   const memo = new Map();
   const cost = (w, cards) => {
     const key = w + cards.slice().sort().join('');
     if (!memo.has(key)) memo.set(key, judge(w, cards, 20).length);
     return memo.get(key);
   };
-  const ids = Object.keys(F).map(id => [random(), id]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const ids = pool.map(id => [random(), id]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   const grids = words.map((_, i) => ids.slice(i * 9, i * 9 + 9));
   let costs = grids.map((g, i) => cost(words[i], g));
   const at = n => Math.floor(random() * n);
@@ -65,11 +65,12 @@ function search(words, random, steps = 6000) {
 
 if (require.main === module) {
   const names = XZWords.map(w => w.word);
-  for (let g = 0; g < 3; g++) {
+  for (let g = 0; g < names.length / 4; g++) {
+    const book = Math.floor(g / 3), pool = Object.keys(F).slice(book * 36, book * 36 + 36);
     const words = names.slice(g * 4, g * 4 + 4), found = [];
-    for (let seed = 0; found.length < 12 && seed < 40; seed++) {
+    for (let seed = 0; found.length < 12 && seed < 60; seed++) {
       let n = 0;
-      const r = search(words, () => XZDeal.chance(`route${g}.${seed}`, n++));
+      const r = search(words, pool, () => XZDeal.chance(`route${g}.${seed}`, n++));
       if (r) found.push(r);
     }
     /* 同一个词在不同路线里的图越不一样越好 */
@@ -80,7 +81,7 @@ if (require.main === module) {
       found.sort((a, b) => worst(a) - worst(b));
       chosen.push(found.shift());
     }
-    console.log(`// ${words.join(' ')}：候选 ${found.length + chosen.length} 条`);
+    console.log(`// ${words.join(' ')}：第 ${book + 1} 册，候选 ${found.length + chosen.length} 条`);
     for (const r of chosen) console.log(`    [${g}, '${r.map(c => c.map(id => id.slice(1)).join(' ')).join(' / ')}'],`);
   }
 }

@@ -1,11 +1,16 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-for (const f of ['rules', 'scenes']) require(`../js/${f}.js`);
+for (const f of ['rules', 'scenes', 'scenes2']) require(`../js/${f}.js`);
 const { judge, opposites } = require('../tools/vet.js');
-const { XZRules, XZScenes, XZFeatures, XZWords, XZRoutes, XZAI, XZDeal } = globalThis;
+const { XZRules, XZScenes, XZFeatures, XZWords, XZRoutes, XZBooks, XZAI, XZDeal } = globalThis;
 const { MAX_PICKS, sealRound, pointCard, seatView } = XZRules;
 const IDS = Object.keys(XZScenes);
+const OLD27 = [['离开','p19,p17,p34,p28,p31,p07,p32,p01,p21'],
+  ['守护','p30,p03,p08,p13,p33,p36,p06,p22,p11'],
+  ['梦境','p24,p05,p15,p29,p02,p20,p18,p14,p12'],
+  ['礼物','p26,p27,p23,p35,p09,p04,p25,p16,p10']];
+const OLD_STAMP = 0.8244113114196807;
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
 
 test('图与标注一一对应；图里无 id 与外链；说明不含提示词和情绪词', () => {
@@ -83,16 +88,20 @@ test('选图与九张图的摆放、席位外的信息无关', () => {
   }
 });
 
-test('达到设计稿内容数量：三十六图、十二词，每词都有预审九宫格', () => {
-  assert.equal(IDS.length, 36);
-  assert.equal(new Set(XZWords.map(w => w.word)).size, 12);
+test('两册共七十二图、二十四词，互不相同，每词都有四套预审九宫格', () => {
+  assert.equal(IDS.length, 72);
+  assert.deepEqual(XZBooks.flatMap(b => b.cards), IDS);
+  assert.deepEqual(XZBooks.flatMap(b => b.words), XZWords);
+  assert.deepEqual(XZBooks.flatMap(b => b.routes), XZRoutes);
+  assert.equal(new Set(XZWords.map(w => w.word)).size, 24);
   for (const w of XZWords) assert.equal(XZRoutes.flat().filter(t => t.word === w.word).length, 4, w.word);
 });
 
-test('收录的路线：四题四词，正好用完三十六张图，每题都通过单人与双人预审', () => {
-  for (const route of XZRoutes) {
+test('收录的路线：四题四词，正好用完一册三十六张图，每题都通过单人与双人预审', () => {
+  for (const book of XZBooks) for (const route of book.routes) {
     assert.equal(new Set(route.map(t => t.word)).size, 4);
-    assert.deepEqual(route.flatMap(t => t.cards).sort(), IDS);
+    assert.deepEqual(route.flatMap(t => t.cards).sort(), book.cards);
+    assert.ok(route.every(t => book.words.some(w => w.word === t.word)));
     for (const t of route) {
       assert.equal(t.cards.length, 9);
       assert.ok(opposites(t.cards).length);
@@ -101,9 +110,9 @@ test('收录的路线：四题四词，正好用完三十六张图，每题都�
   }
 });
 
-test('单人双人各一千个种子：四题合格、全程不重图；重跑完全一致', () => {
-  for (const seats of [[1, 2, 3], [1, 3]]) {
-    const run = () => Array.from({ length: 1000 }, (_, seed) => XZDeal.plan(seed, seats));
+test('两册的单人双人各一千个种子：四题合格、全程不重图；重跑完全一致', () => {
+  for (const pre of ['', '2-']) for (const seats of [[1, 2, 3], [1, 3]]) {
+    const run = () => Array.from({ length: 1000 }, (_, seed) => XZDeal.plan(pre + seed, seats));
     const all = run();
     for (const game of all) {
       assert.equal(game.length, 4);
@@ -118,6 +127,27 @@ test('单人双人各一千个种子：四题合格、全程不重图；重跑�
     assert.ok(new Set(all.map(g => g[0].cards.join())).size > 900, '不同种子不该总是同一局');
     assert.equal(new Set(all.map(g => g[0].word)).size, 12, '每个词都有机会打头');
   }
+});
+
+test('老种子的题目不变：没有“2-”前缀的都用第一册', () => {
+  for (const seed of [27, '27', 'abc', '2', '-2', '2-', '2-x', '12-5']) assert.equal(XZDeal.bookOf(seed), 0, seed);
+  assert.equal(XZDeal.bookOf('2-27'), 1);
+  // 第 7 轮发布时 27 号单人局的样子，发出去的链接靠它
+  assert.deepEqual(XZDeal.plan(27).map(t => t.word), OLD27.map(t => t[0]));
+  assert.deepEqual(XZDeal.plan(27).map(t => t.cards.join()), OLD27.map(t => t[1]));
+  assert.equal(XZDeal.stampOf(27, 2), OLD_STAMP, '第一册的旧存档仍可接着玩');
+});
+
+test('连着开五十局：相邻两局不重图，任意六局的二十四个词不重样', () => {
+  let recent = [], n = 0;
+  const wordsOf = seed => XZDeal.plan(seed).map(t => t.word), log = [];
+  for (let i = 0; i < 50; i++) {
+    const seed = XZDeal.fresh(recent, () => Math.floor(XZDeal.chance('fresh', n++) * 1e9), wordsOf);
+    log.push(XZDeal.plan(seed));
+    recent = [{ seed, words: wordsOf(seed) }, ...recent].slice(0, 5);
+  }
+  for (let i = 1; i < log.length; i++) assert.equal(new Set([...log[i - 1], ...log[i]].flatMap(t => t.cards)).size, 72);
+  for (let i = 5; i < log.length; i++) assert.equal(new Set(log.slice(i - 5, i + 1).flat().map(t => t.word)).size, 24);
 });
 
 test('不合格的题组会被跳过，全都不合格则报错', () => {

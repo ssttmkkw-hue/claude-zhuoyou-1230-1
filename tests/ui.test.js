@@ -1068,6 +1068,50 @@ test('不带种子的首页：三种玩法都写明，窄屏一屏放得下', as
   await p.close();
 });
 
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：第二册走完四轮；连着开的下一局换一册图，刷新后仍记得`, async () => {
+    const p = await openPage(w, h, { seed: '', start: null });
+    const cards = () => p.js('[...document.querySelectorAll(".pick")].map(b => b.dataset.card)');
+    await p.tap('#action'); await p.settle();
+    const seen = [], words = [];
+    for (let n = 1; n <= 4; n++) {
+      seen.push(...await cards());
+      words.push(await p.text('#word'));
+      await p.shot(`80-book2-${n}`);
+      await pickAndLock(p, 1, 5);
+      await p.tap('#sealedGo'); await p.settle();
+      await finishRound(p, async () => {
+        assert.deepEqual(await p.js(AUDIT), []);
+        assert.deepEqual(await p.js(FITS), []);
+      });
+      assert.deepEqual(await p.js(AUDIT), []);
+      assert.deepEqual(await p.js(FITS), []);
+      await p.shot(`81-book2-result${n}`);
+      await p.tap('#action'); await p.settle();
+    }
+    assert.equal(new Set(seen).size, 36);
+    const next = async () => { words.push(await p.text('#word')); return cards(); };
+    await p.tap('#action'); await p.settle();
+    assert.ok((await next()).every(c => !seen.includes(c)), '换题再来：没有一张重图');
+    await p.reload(); await p.settle();
+    await p.tap('#menuOpen'); await p.settle();
+    await p.tap('#menuHome'); await p.settle();
+    await p.tap('#action'); await p.settle();
+    assert.ok((await next()).every(c => seen.includes(c)), '再下一局回到第二册');
+    assert.equal(new Set(words).size, 6, '词没有重样');
+    await p.close();
+  });
+}
+
+test('最近几局的记录坏了也能照常开局', async () => {
+  for (const junk of ['{', '5', '[null]', '[{"seed":3}]']) {
+    const p = await openPage(390, 844, { seed: '', start: null, before: `try { localStorage.setItem("xinzhao-recent", ${JSON.stringify(junk)}) } catch {}` });
+    await p.tap('#action'); await p.settle();
+    assert.equal(await p.js('document.querySelectorAll(".pick").length'), 9);
+    await p.close();
+  }
+});
+
 test('两人默契：自动揭图从第一张之后开始；切后台收起押图；菜单与首页说明玩法', async () => {
   const p = await openPage(390, 844, { start: '#third', auto: true });
   await p.tap('#action'); await p.settle();

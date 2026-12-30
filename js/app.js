@@ -133,12 +133,14 @@
   }
 
   function beginNew(mode) {
-    const seed = !linkUsed && linkSeed || roll();
+    const seed = !linkUsed && linkSeed || freshSeed(mode, level);
     linkUsed = true;
     begin(mode, seed, level);
   }
+  const deal = (mode, seed, atLevel) => (mode === 'pair' ? XZPair : G).create({ id: Date.now().toString(36), seed, mode, level: atLevel });
   function begin(mode, seed, atLevel) {
-    game = (mode === 'pair' ? XZPair : G).create({ id: Date.now().toString(36), seed, mode, level: atLevel });
+    game = deal(mode, seed, atLevel);
+    remember();
     enter();
     save(true);
     render();
@@ -151,13 +153,18 @@
     settle();
   }
   const roll = () => String(crypto.getRandomValues(new Uint32Array(1))[0]);
-  /* 换题：换到四个词都不一样的路线 */
-  function freshSeed() {
-    const old = game.topics.map(t => t.word);
-    let seed = roll();
-    for (let i = 0; i < 60 && XZDeal.plan(seed).some(t => old.includes(t.word)); i++) seed = roll();
-    return seed;
+  /* 记住最近五局的种子和词，新开的局换一册图，词也尽量不同。存不下时只在本页有效。 */
+  const RECENT_KEY = 'xinzhao-recent';
+  let recent = [];
+  try {
+    const old = JSON.parse(localStorage.getItem(RECENT_KEY));
+    if (Array.isArray(old) && old.every(r => typeof r?.seed === 'string' && Array.isArray(r.words))) recent = old;
+  } catch { /* 从空的开始 */ }
+  function remember() {
+    recent = [{ seed: game.seed, words: game.topics.map(t => t.word) }, ...recent.filter(r => r.seed !== game.seed)].slice(0, 5);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch { /* 只在本页有效 */ }
   }
+  const freshSeed = (mode, atLevel) => XZDeal.fresh(recent, roll, seed => deal(mode, seed, atLevel).topics.map(t => t.word));
 
   /* ---- 渲染 ---- */
 
@@ -294,7 +301,7 @@
   const hint = text => { $('hint').dataset.text = text; };
 
   function renderHome() {
-    $('homeArt').innerHTML = ['p03', 'p27', 'p21'].map(XZArt).join('');
+    $('homeArt').innerHTML = ['p03', 'p37', 'p70'].map(XZArt).join('');
     $('noSave').hidden = canSave;
     for (const b of $('levels').children) b.setAttribute('aria-pressed', b.dataset.level === level);
     $('levelNote').textContent = XZAI.LEVELS[level].note;
@@ -763,7 +770,7 @@
     if (page === 'home') return beginNew('solo');
     if (game.demo) return demoNext(seq, false);
     const at = G.stage(game);
-    if (at === 'final') return begin(game.mode, freshSeed(), game.level);
+    if (at === 'final') return begin(game.mode, freshSeed(game.mode, game.level), game.level);
     if (page === 'result') {
       if (!act({ type: 'next' }, seq).ok) return;
       page = G.stage(game) === 'final' ? 'result' : 'table';
