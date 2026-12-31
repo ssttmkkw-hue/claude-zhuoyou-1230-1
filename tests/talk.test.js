@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-for (const f of ['rules', 'scenes', 'scenes2', 'scenes3', 'scenes4', 'scenes5', 'scenes6', 'features', 'data', 'ai', 'asks', 'talk']) require(`../js/${f}.js`);
+for (const f of ['rules', 'scenes', 'scenes2', 'scenes3', 'scenes4', 'scenes5', 'scenes6', 'scenes7', 'features', 'data', 'ai', 'asks', 'talk']) require(`../js/${f}.js`);
 const { XZTalk, XZWords, XZAsks, XZWordAsks, XZFeatures } = globalThis;
 const x = (who, bets = [], card = 'p01') => ({ card, who, bets });
 

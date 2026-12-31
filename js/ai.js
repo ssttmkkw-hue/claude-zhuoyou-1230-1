@@ -24,11 +24,21 @@
   const favourite = seat => GROUPS.find(g => WEIGHTS[seat][g] === 6);
 
   /* 组分＝命中数÷关联项数，空组记零，再乘权重，满分 10 */
-  function score(word, card, seat) {
+  function work(word, card, seat) {
     return GROUPS.reduce((sum, g) => {
       const all = related(word)[g].length;
       return sum + (all ? WEIGHTS[seat][g] * hits(word, card, g).length / all : 0);
     }, 0);
+  }
+
+  /* 词和标注都是固定的，算过一次就记下；图鉴把几十局合起来看时，同一个分数要用上千次 */
+  const known = new Map();
+  function score(word, card, seat) {
+    let of = known.get(word);
+    if (!of) known.set(word, of = [null, new Map(), new Map(), new Map()]);
+    let n = of[seat].get(card);
+    if (n === undefined) of[seat].set(card, n = work(word, card, seat));
+    return n;
   }
 
   /* 文本散列成 0–1 的小数。同一种子、席位、图片总得到同一个扰动，与计算顺序无关。 */

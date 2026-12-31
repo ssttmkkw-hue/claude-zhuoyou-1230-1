@@ -7,7 +7,7 @@ const { LEANERS } = require('../tools/pairs.js');
 const { playOut, PLAYERS } = require('../tools/balance.js');
 const { XZRecord: B, XZRivals: V, XZGame: G, XZAI, XZThemes } = globalThis;
 
-const SEEDS = ['27', '1c-3', '2c-4', '3c-5', 't1e-6', 't2d-7', 't3d-8', 't4d-9', 'd20270108'];
+const SEEDS = ['27', '1c-3', '2c-4', '3c-5', 't1e-6', 't2d-7', 't3d-8', 't4d-9', 'd20270108', '1e-10', '2e-11', 't1g-12', 't3g-13'];
 const played = () => SEEDS.flatMap((seed, i) => (seed[0] === 'd' ? ['normal'] : ['easy', 'normal', 'hard']).map(level =>
   playOut(seed, PLAYERS[Object.keys(PLAYERS)[i % 7]], { level })));
 

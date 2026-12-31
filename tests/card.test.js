@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-for (const f of ['rules', 'scenes', 'scenes2', 'scenes3', 'scenes4', 'scenes5', 'scenes6', 'features', 'data', 'ai', 'deal', 'game', 'pair', 'daily', 'pack', 'record', 'qr', 'card']) require(`../js/${f}.js`);
+for (const f of ['rules', 'scenes', 'scenes2', 'scenes3', 'scenes4', 'scenes5', 'scenes6', 'scenes7', 'features', 'data', 'ai', 'deal', 'game', 'pair', 'daily', 'pack', 'record', 'qr', 'card']) require(`../js/${f}.js`);
 const { XZPair: P, XZRecord: B, XZQR, XZCard, XZThemes } = globalThis;
 
 const T0 = Date.UTC(2026, 11, 31, 3);

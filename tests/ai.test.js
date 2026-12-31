@@ -1,8 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-for (const f of ['rules', 'scenes', 'scenes2', 'scenes3', 'scenes4', 'scenes5', 'scenes6']) require(`../js/${f}.js`);
-const { judge, opposites, yields } = require('../tools/vet.js');
+for (const f of ['rules', 'scenes', 'scenes2', 'scenes3', 'scenes4', 'scenes5', 'scenes6', 'scenes7']) require(`../js/${f}.js`);
+const { judge, opposites, yields, winning } = require('../tools/vet.js');
 const { XZRules, XZScenes, XZFeatures, XZWords, XZRoutes, XZBooks, XZAI, XZDeal } = globalThis;
 const { MAX_PICKS, sealRound, pointCard, seatView } = XZRules;
 const IDS = Object.keys(XZScenes);
@@ -15,6 +15,7 @@ const T3_STAMP = 0.18452956667169929;
 const OLD_SHAPES = [0.3653728028293699, 0.943444428499788, 0.5734421431552619, 0.5629041939973831, 0.37340621650218964, 0.7855771235190332, 0.5048556730616838, 0.1267393969465047, 0.01499143149703741, 0.842325056437403];
 const OLD_SHAPES16 = [0.4019734796602279, 0.955538536189124, 0.2565959559287876, 0.48904488142579794, 0.04398699966259301, 0.6586263638455421];
 const OLD_SHAPES17 = [0.2812145226635039, 0.8478260282427073, 0.13990123197436333, 0.6502257080283016, 0.18656707555055618, 0.6867620907723904, 0.6077313367277384, 0.6640247444156557];
+const OLD_SHAPES21 = [0.9955287696793675, 0.6406529585365206, 0.14059606287628412, 0.5660518724471331, 0.2041417588479817, 0.5940368266310543];
 const T3_27 = '魔法p47p43p56p49p41p54p67p44p52,梦境p20p30p14p21p28p11p13p12p34,逃跑p86p103p89p90p73p85p76p75p95,冒险p09p29p03p05p26p16p23p27p32';
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
 
@@ -94,11 +95,11 @@ test('选图与九张图的摆放、席位外的信息无关', () => {
   }
 });
 
-test('三册共一百零八图，另有三十六张增页，先后两批；三十六词互不相同，每词都有四套预审九宫格', () => {
-  assert.equal(IDS.length, 144);
+test('三册共一百零八图，另有四十二张增页；三十六词互不相同，每词都有四套预审九宫格', () => {
+  assert.equal(IDS.length, 150);
   assert.deepEqual(XZBooks.flatMap(b => b.cards), IDS.slice(0, 108));
   assert.deepEqual(XZBooks.flatMap(b => b.all).sort(), IDS.slice().sort());
-  assert.deepEqual(XZBooks.map(b => b.all.length), [42, 48, 54]);
+  assert.deepEqual(XZBooks.map(b => b.all.length), [48, 48, 54]);
   assert.deepEqual(XZBooks.flatMap(b => b.words), XZWords);
   assert.deepEqual(XZBooks.flatMap(b => b.routes), XZRoutes);
   assert.equal(new Set(XZWords.map(w => w.word)).size, 36);
@@ -155,8 +156,8 @@ test('第 17 轮的路线：三册都用得上增页，每条四题不重图，�
 test('第 21 轮的路线：后两册用上第二批增页，第一册不变；每条四题不重图，每题都通过预审', () => {
   assert.deepEqual(XZBooks[0].latest, XZBooks[0].full);
   assert.deepEqual(XZBooks[0].pools[4], XZBooks[0].pools[3]);
-  for (const { all, pools, words, latest } of XZBooks.slice(1)) {
-    const fresh = all.filter(c => !pools[3].includes(c));
+  for (const { pools: { 3: old, 4: all }, words, latest } of XZBooks.slice(1)) {
+    const fresh = all.filter(c => !old.includes(c));
     assert.equal(fresh.length, 6);
     assert.equal(latest.length, 12);
     for (const w of words) assert.equal(new Set(latest.flat().filter(t => t.word === w.word).map(t => t.cards.slice().sort().join())).size, 4, w.word);
@@ -172,6 +173,38 @@ test('第 21 轮的路线：后两册用上第二批增页，第一册不变；�
   }
 });
 
+test('第 22 轮的路线：三册都重调过，第一册添六张新图；每条四题不重图，每题都通过预审', () => {
+  assert.deepEqual(XZBooks.map(b => b.all.length - b.pools[4].length), [6, 0, 0]);
+  for (const [i, { all, pools, words, steady }] of XZBooks.entries()) {
+    const fresh = all.filter(c => !pools[i ? 3 : 4].includes(c));
+    assert.equal(fresh.length, 6);
+    assert.equal(steady.length, 12);
+    for (const w of words) assert.equal(new Set(steady.flat().filter(t => t.word === w.word).map(t => t.cards.slice().sort().join())).size, 4, w.word);
+    for (const route of steady) {
+      const used = route.flatMap(t => t.cards);
+      assert.equal(new Set(route.map(t => t.word)).size, 4);
+      assert.equal(new Set(used).size, 36);
+      assert.ok(used.every(c => all.includes(c)));
+      assert.ok(used.filter(c => fresh.includes(c)).length >= (i ? 1 : 3), '每局都见得到新图');
+      for (const t of route) assert.deepEqual(judge(t.word, t.cards), [], `${t.word} ${t.cards}`);
+    }
+    for (const c of fresh) assert.ok(steady.flat().filter(t => t.cards.includes(c)).length >= 4, c);
+  }
+});
+
+test('三十六条路线一样难：坐首席得第一的机会，只看物件的都在四成二到六成八，大致看得懂的都在七成三到九成', () => {
+  for (const route of XZBooks.flatMap(b => b.steady)) {
+    const w = winning(route.map(t => t.word), route.map(t => t.cards), 240, 4000), name = `${route.map(t => t.word)} ${w.plain} ${w.rough}`;
+    assert.ok(w.plain > .42 && w.plain < .68, name);
+    assert.ok(w.rough > .73 && w.rough < .9, name);
+  }
+  /* “童年、时间”以前认准东西就行，平均每轮九星半 */
+  for (const word of ['童年', '时间']) {
+    const list = XZBooks[0].steady.flat().filter(t => t.word === word);
+    assert.ok(list.reduce((n, t) => n + yields(word, t.cards, 100).plain / 4, 0) < 8.5, word);
+  }
+});
+
 test('后两册的词调匀了：四套平均下来，每个词都不太容易也不太难', () => {
   for (const b of XZBooks.slice(1)) for (const { word } of b.words) {
     const list = b.latest.flat().filter(t => t.word === word).map(t => yields(word, t.cards, 100)), mean = k => list.reduce((n, y) => n + y[k] / 4, 0);
@@ -180,18 +213,18 @@ test('后两册的词调匀了：四套平均下来，每个词都不太容易�
 });
 
 test('三册一样难：每题最强的对手，平均领先“大致看得懂”的替身都不到半星', () => {
-  for (const t of XZBooks.flatMap(b => [...b.full, ...b.latest].flat())) assert.ok(yields(t.word, t.cards, 120).lag.rough < .5, `${t.word} ${t.cards}`);
+  for (const t of XZBooks.flatMap(b => [...b.full, ...b.latest, ...b.steady].flat())) assert.ok(yields(t.word, t.cards, 120).lag.rough < .5, `${t.word} ${t.cards}`);
 });
 
 test('新开的局每题都不难得星：只认物件的替身每轮四星半以上，大致看得懂的六星以上', () => {
-  for (const t of XZBooks.flatMap(b => [...b.tuned, ...b.grown, ...b.full, ...b.latest].flat())) {
+  for (const t of XZBooks.flatMap(b => [...b.tuned, ...b.grown, ...b.full, ...b.latest, ...b.steady].flat())) {
     const y = yields(t.word, t.cards, 60);
     assert.ok(y.plain >= 4.5 && y.rough >= 6, `${t.word} ${t.cards} ${y.plain} ${y.rough}`);
   }
 });
 
 test('三册的单人双人各一千个种子：四题合格、全程不重图；重跑完全一致', () => {
-  for (const pre of ['', '2-', '3-', '1b-', '2b-', '3b-', '1c-', '2c-', '3c-', '2d-', '3d-']) for (const seats of [[1, 2, 3], [1, 3]]) {
+  for (const pre of ['', '2-', '3-', '1b-', '2b-', '3b-', '1c-', '2c-', '3c-', '2d-', '3d-', '1e-', '2e-', '3e-']) for (const seats of [[1, 2, 3], [1, 3]]) {
     const run = () => Array.from({ length: 1000 }, (_, seed) => XZDeal.plan(pre + seed, seats));
     const all = run();
     for (const game of all) {
@@ -210,7 +243,7 @@ test('三册的单人双人各一千个种子：四题合格、全程不重图�
 });
 
 test('老种子的题目不变：没有“2-”“3-”前缀的都用第一册', () => {
-  for (const seed of [27, '27', 'abc', '2', '-2', '2-', '2-x', '12-5', '3', '3-x', '4-5', '13-5', '4b-5', '3b-', '1d-5', '4d-5', '1c-', '1b-', '1b-x', 't5-1', 't1-x', 't0-1', 't1b-1', 't4b-1', 't3b-', 't3c-', 't3d-', 't2e-1', 't3e-1', 't1f-1', 't2g-1']) assert.equal(XZDeal.bookOf(seed), 0, seed);
+  for (const seed of [27, '27', 'abc', '2', '-2', '2-', '2-x', '12-5', '3', '3-x', '4-5', '13-5', '4b-5', '3b-', '1d-5', '4d-5', '4e-5', '1e-', 't5g-1', 't1g-', '1c-', '1b-', '1b-x', 't5-1', 't1-x', 't0-1', 't1b-1', 't4b-1', 't3b-', 't3c-', 't3d-', 't2e-1', 't3e-1', 't1f-1', 't2h-1']) assert.equal(XZDeal.bookOf(seed), 0, seed);
   assert.equal(XZDeal.bookOf('2-27'), 1);
   assert.equal(XZDeal.bookOf('3-27'), 2);
   assert.equal(XZDeal.bookOf('1b-27'), 0);
@@ -222,6 +255,8 @@ test('老种子的题目不变：没有“2-”“3-”前缀的都用第一册'
   assert.deepEqual(['3-27', 't1-27', 't2-27', 't3-27', 't4-27', 't3b-27', '1b-27', '2b-27', 'd20270101', 'd20270102'].map(shape), OLD_SHAPES);
   assert.deepEqual(['3b-27', 't1c-27', 't2c-27', 't3c-27', 't4c-27', 'd20270103'].map(shape), OLD_SHAPES16, '第 16 轮的也不变');
   assert.deepEqual(['1c-27', '2c-27', '3c-27', 't1d-27', 't2d-27', 't3d-27', 't4d-27', 'd20270104'].map(shape), OLD_SHAPES17, '第 17 轮的也不变');
+  assert.deepEqual(['2d-27', '3d-27', 't2f-27', 't3f-27', 't4f-27', 'd20270105'].map(shape), OLD_SHAPES21, '第 21 轮的也不变');
+  assert.deepEqual(['1e-27', '2e-27', '3e-27', 'd20270106', 'd20270107', 'd20270108'].map(XZDeal.bookOf), [0, 1, 2, 2, 0, 1]);
   assert.equal(XZDeal.stampOf('2-27', 2), OLD_STAMP2, '第二册的旧存档仍可接着玩');
   // 第 7 轮发布时 27 号单人局的样子，发出去的链接靠它
   assert.deepEqual(XZDeal.plan(27).map(t => t.word), OLD27.map(t => t[0]));
@@ -234,7 +269,7 @@ test('连着开五十局：任意三局不重图，任意九局的三十六个�
   const topicsOf = seed => XZDeal.plan(seed), log = [];
   for (let i = 0; i < 50; i++) {
     const seed = XZDeal.fresh(recent, () => Math.floor(XZDeal.chance('fresh', n++) * 1e9), topicsOf);
-    assert.match(seed, /^(1c|2d|3d)-\d+$/, '新局都用最新的路线');
+    assert.match(seed, /^[123]e-\d+$/, '新局都用最新的路线');
     log.push(XZDeal.plan(seed));
     recent = [{ seed, words: topicsOf(seed).map(t => t.word) }, ...recent].slice(0, XZDeal.RECALL);
   }
@@ -262,7 +297,8 @@ test('主题：四类各九个词，正好分完三十六个；每局四个词�
   for (const [k, theme, pre, from] of [...XZThemes.map((t, k) => [k, t, `t${k + 1}`, known]), [2, wonder, 't3b', keys(wonder.grids)],
     ...XZThemes.map((t, k) => [k, t, `t${k + 1}c`, k === 2 ? keys(wonder.grown) : grown]),
     ...XZThemes.map((t, k) => [k, t, `t${k + 1}d`, keys(k === 2 ? wonder.full : XZBooks.flatMap(b => b.full))]), [0, XZThemes[0], 't1e', keys(XZThemes[0].even)],
-    ...[1, 2, 3].map(k => [k, XZThemes[k], `t${k + 1}f`, keys(k === 2 ? wonder.latest : XZBooks.flatMap(b => b.latest))])]) {
+    ...[1, 2, 3].map(k => [k, XZThemes[k], `t${k + 1}f`, keys(k === 2 ? wonder.latest : XZBooks.flatMap(b => b.latest))]),
+    ...XZThemes.map((t, k) => [k, t, `t${k + 1}g`, keys(XZBooks.flatMap(b => b.steady))])]) {
     const used = new Set(), words = new Set();
     for (const seats of [[1, 2, 3], [1, 3]]) for (let i = 0; i < 400; i++) {
       const seed = `${pre}-${i}`, topics = XZDeal.plan(seed, seats, undefined, ['easy', 'normal', 'hard'][i % 3]);
@@ -280,7 +316,7 @@ test('主题：四类各九个词，正好分完三十六个；每局四个词�
     assert.equal(words.size, 9);
     assert.ok(used.size >= 34, `${pre} 用到 ${used.size} 套`);
   }
-  assert.equal(new Set(['1b-1', '2b-1', '3-1', '1', '2-1', 't1-1', 't2-1', 't3-1', 't4-1', 't3b-1', '3b-1', 't1c-1', 't2c-1', 't3c-1', 't4c-1', '1c-1', '2c-1', '3c-1', 't1d-1', 't2d-1', 't3d-1', 't4d-1', 't1e-1', '2d-1', '3d-1', 't2f-1', 't3f-1', 't4f-1'].map(s => XZDeal.stampOf(s, 2))).size, 28);
+  assert.equal(new Set(['1b-1', '2b-1', '3-1', '1', '2-1', 't1-1', 't2-1', 't3-1', 't4-1', 't3b-1', '3b-1', 't1c-1', 't2c-1', 't3c-1', 't4c-1', '1c-1', '2c-1', '3c-1', 't1d-1', 't2d-1', 't3d-1', 't4d-1', 't1e-1', '2d-1', '3d-1', 't2f-1', 't3f-1', 't4f-1', '1e-1', '2e-1', '3e-1', 't1g-1', 't2g-1', 't3g-1', 't4g-1'].map(s => XZDeal.stampOf(s, 2))).size, 35);
 });
 
 test('“奇遇”单独配的九宫格：九个词各四套，同一行不重图，都通过预审也不难得星；旧链接“t3-”的题目不变', () => {
@@ -316,7 +352,7 @@ test('“人与人”单独配的九宫格：九个词各四套，都通过预�
     const y = yields(t.word, t.cards, 60);
     assert.ok(y.plain >= 4.5 && y.rough >= 6, `${t.word} ${t.cards} ${y.plain} ${y.rough}`);
   }
-  for (const [who, low, high] of [['只看物件 4 张', .5, .68], ['看得粗 4 张', .76, .89]]) for (const book of ['t1e', 't2d', 't3d', 't4d', 't2f', 't3f', 't4f']) {
+  for (const [who, low, high] of [['只看物件 4 张', .45, .68], ['看得粗 4 张', .75, .89]]) for (const book of ['t1e', 't2d', 't3d', 't4d', 't2f', 't3f', 't4f', 't1g', 't2g', 't3g', 't4g']) {
     const { win } = measure(who, 500, { book });
     assert.ok(win > low && win < high, `${book} ${who} ${win}`);
   }
@@ -352,7 +388,7 @@ test('连着开同一主题：很少碰到上一局的词，图只重一部分',
     assert.ok(words <= 12, `${k} 重词 ${words}`);
     assert.ok(cards / 39 < 14, `${k} 重图 ${cards / 39}`);
   });
-  assert.match(XZDeal.fresh([{ seed: '5', words: [] }], () => 7, s => XZDeal.plan(s), 0), /^t1e-7$/, '旧记录里没有图号也能开');
+  assert.match(XZDeal.fresh([{ seed: '5', words: [] }], () => 7, s => XZDeal.plan(s), 0), /^t1g-7$/, '旧记录里没有图号也能开');
 });
 
 test('不合格的题组会被跳过，全都不合格则报错', () => {

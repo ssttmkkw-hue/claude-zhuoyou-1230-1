@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  const PREFIX = ['2', '3', '1b', '2b', '3b', '1c', '2c', '3c', ...['', 'b', 'c', 'd', 'e'].flatMap(v => [1, 2, 3, 4].map(n => `t${n}${v}`)), '2d', '3d', 't2f', 't3f', 't4f'];
+  const PREFIX = ['2', '3', '1b', '2b', '3b', '1c', '2c', '3c', ...['', 'b', 'c', 'd', 'e'].flatMap(v => [1, 2, 3, 4].map(n => `t${n}${v}`)), '2d', '3d', 't2f', 't3f', 't4f', '1e', '2e', '3e', 't1g', 't2g', 't3g', 't4g'];
   /* 种子的写法共 6 位：不足 60 的是前缀号，其余四种另算 */
   const DAY = 61, PLAIN = 62, OTHER = 63;
   const LEVELS = ['easy', 'normal', 'hard'];
