@@ -92,7 +92,7 @@ test('编号不能变：以前压好的备份，以后也要读得出', () => {
   assert.deepEqual(B.restore(old), book, '第 18 轮复制的 XZ1');
   assert.deepEqual(B.restore('XZ2.CblsI_pm6gMFAAAAB1BWBA38qVZoAXCcIBAFwnCAUIAkACCIIECAQIAABAAAgwAQYBAgAEGAQQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAA.04xfx3h'), book, '第 19 轮复制的 XZ2');
   const text = B.backup(many(40));
-  assert.equal(XZAI.chance(text), 0.30964531237259507);
+  assert.equal(XZAI.chance(text), 0.4557426259852946);
   assert.deepEqual(B.merge(B.restore(old), B.restore(B.backup(book))).games, 0, '新旧两份是同一局');
 });
 

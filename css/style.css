@@ -363,7 +363,7 @@ dialog::backdrop { background: rgba(6, 16, 14, .78); }
 #rushList .badge { margin: 0 8px 0 0; font-size: 14px; font-weight: 700; color: var(--mark-ink); } #rushList b { align-items: center; } #rushAsk .row button { flex: 1; }
 .versus { margin: 8px 0 0; display: flex; align-items: baseline; justify-content: center; gap: 0 14px; padding: 4px 10px; border-radius: 10px; font-size: 14px; color: var(--soft); background: var(--raised); }
 .versus b { margin-left: 5px; font-size: 22px; color: var(--text); } .versus span:first-child b { color: var(--mark); } .versus p { font-weight: 600; color: var(--text); }
-.pairup { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #matesBox p { text-align: center; }
+.pairup { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pairup > :only-child { grid-column: 1 / -1; } #matesBox p, #duelBox p { text-align: center; }
 #mate .soft { margin: 4px 0 12px; font-size: 14px; color: var(--soft); }
 .mates { display: flex; flex-wrap: wrap; gap: 8px; max-height: 30vh; overflow-y: auto; margin-bottom: 12px; }
 .mates button { padding: 0 14px; border-radius: 22px; background: var(--raised); font-size: 16px; }

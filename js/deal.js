@@ -24,23 +24,23 @@
   }
 
   /* 种子写成“t1-数字”到“t4-数字”的是主题局，返回第几个主题（从 0 数起），不是则为 -1。
-     数字前的字母是第几版九宫格：没有字母的用各册的；“t3b-”是“奇遇”单独配的；“tNc-”用上了第三册的增页，“tNd-”用上了三册的增页；“t1e-”是“人与人”单独配的。新局用 newest 给的那一版，旧链接不变。 */
+     数字前的字母是第几版九宫格：没有字母的用各册的；“t3b-”是“奇遇”单独配的；“tNc-”用上了第三册的增页，“tNd-”用上了三册的增页；“t1e-”是“人与人”单独配的；“tNf-”是另外三类用上第二批增页的。新局用 newest 给的那一版，旧链接不变。 */
   const themeOf = seed => {
-    const [, no, own] = /^t([1-4])([bcde]?)-\d+$/.exec(seed) || [];
-    return no && (own !== 'b' || root.XZThemes[no - 1].grids) && (own !== 'e' || root.XZThemes[no - 1].even) ? no - 1 : -1;
+    const [, no, own] = /^t([1-4])([bcdef]?)-\d+$/.exec(seed) || [], theme = root.XZThemes[no - 1];
+    return no && (own !== 'b' || theme.grids) && (own !== 'e' || theme.even) && (own !== 'f' || !theme.even) ? no - 1 : -1;
   };
-  const newest = theme => `t${theme + 1}${root.XZThemes[theme].even ? 'e' : 'd'}`;
+  const newest = theme => `t${theme + 1}${root.XZThemes[theme].even ? 'e' : 'f'}`;
   function gridsOf(seed) {
     const theme = root.XZThemes[themeOf(seed)], own = seed[2];
     return own === 'e' ? theme.even : own === 'b' ? theme.grids : own === 'c' ? theme.grown || root.XZBooks.map(b => b.grown)
-      : own === 'd' ? theme.full || root.XZBooks.map(b => b.full) : root.XZBooks.map(b => b.tuned);
+      : own === 'd' ? theme.full || root.XZBooks.map(b => b.full) : own === 'f' ? theme.latest || root.XZBooks.map(b => b.latest) : root.XZBooks.map(b => b.tuned);
   }
-  /* 第几册（从 0 数起）。“1b-数字”“2b-数字”是前两册调平后的路线，“2-数字”是第二册原来的，“3-数字”是第三册，“3b-数字”是第三册加了增页的，“1c-数字”到“3c-数字”是第 17 轮三册都有增页的，
+  /* 第几册（从 0 数起）。“1b-数字”“2b-数字”是前两册调平后的路线，“2-数字”是第二册原来的，“3-数字”是第三册，“3b-数字”是第三册加了增页的，“1c-数字”到“3c-数字”是第 17 轮三册都有增页的，“2d-数字”“3d-数字”是第 21 轮后两册再添增页的，
      每日一题逐日轮换，其余都是第一册原来的，这样以前发出去的链接题目不变。主题局三册混用，返回 -1。 */
-  const bookOf = seed => themeOf(seed) >= 0 ? -1 : dayNo(seed) !== null ? dayNo(seed) % 3 : Number(/^(?:([123])[bc]|([23]))-\d+$/.exec(seed)?.slice(1).find(Boolean) || 1) - 1;
-  /* 每日一题从第 3 期（2027-01-01）起用调平后的路线，第 5 期（2027-01-03）第三册带上增页，从第 6 期（2027-01-04）起三册都带，之前已经有人做过的不动 */
-  const EDITIONS = ['routes', 'tuned', 'grown', 'full'];
-  const editionOf = seed => /^[123]c-\d+$/.test(seed) || dayNo(seed) >= 6 ? 3 : /^3b-\d+$/.test(seed) || dayNo(seed) >= 5 ? 2 : /^[12]b-\d+$/.test(seed) || dayNo(seed) >= 3 ? 1 : 0;
+  const bookOf = seed => themeOf(seed) >= 0 ? -1 : dayNo(seed) !== null ? dayNo(seed) % 3 : Number(/^(?:([123])[bc]|([23])d?)-\d+$/.exec(seed)?.slice(1).find(Boolean) || 1) - 1;
+  /* 每日一题从第 3 期（2027-01-01）起用调平后的路线，第 5 期（2027-01-03）第三册带上增页，从第 6 期（2027-01-04）起三册都带，第 7 期（2027-01-05）起后两册用上第二批增页，之前已经有人做过的不动 */
+  const EDITIONS = ['routes', 'tuned', 'grown', 'full', 'latest'];
+  const editionOf = seed => /^[23]d-\d+$/.test(seed) || dayNo(seed) >= 7 ? 4 : /^[123]c-\d+$/.test(seed) || dayNo(seed) >= 6 ? 3 : /^3b-\d+$/.test(seed) || dayNo(seed) >= 5 ? 2 : /^[12]b-\d+$/.test(seed) || dayNo(seed) >= 3 ? 1 : 0;
   const routesOf = seed => root.XZBooks[bookOf(seed)][EDITIONS[editionOf(seed)]];
 
   /* 路线的先后：第一条合格的就用。每日一题按期数排班，连着三天不重图，连着九天不重词，三十六天走遍各条路线。 */
@@ -73,7 +73,8 @@
   function stampOf(seed, tag) {
     const theme = themeOf(seed), marks = cards => Object.fromEntries(cards.map(c => [c, root.XZFeatures[c]]));
     /* 增页出现以前的种子只认最初的一百零八张，指纹才不会变 */
-    if (theme >= 0) return chance(JSON.stringify([tag, root.XZThemes[theme].words, root.XZWords, marks(root.XZBooks.flatMap(b => b.pools[Math.min(3, 'cde'.indexOf(seed[2]) + 2)])), gridsOf(seed)]));
+    const pool = { c: 2, d: 3, e: 3, f: 4 }[seed[2]] || 1;
+    if (theme >= 0) return chance(JSON.stringify([tag, root.XZThemes[theme].words, root.XZWords, marks(root.XZBooks.flatMap(b => b.pools[pool])), gridsOf(seed)]));
     const { words, pools } = root.XZBooks[bookOf(seed)];
     return chance(JSON.stringify([tag, words, marks(pools[editionOf(seed)]), routesOf(seed)]));
   }
@@ -105,7 +106,7 @@
     const used = recent.slice(0, RECALL).flatMap(r => r.words);
     let best = null, least = Infinity;
     for (let i = 0; i < 60 && least > 0; i++) {
-      const seed = `${['1c', '2c', '3c'][book]}-${roll()}`;
+      const seed = `${['1c', '2d', '3d'][book]}-${roll()}`;
       const n = topicsOf(seed).filter(t => used.includes(t.word)).length;
       if (n < least) [best, least] = [seed, n];
     }

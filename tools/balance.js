@@ -1,5 +1,5 @@
 /* 平衡检查：让几种“替身玩家”各打若干局，看胜率、每轮得星和各词差异。
-   运行：node tools/balance.js [局数，默认 600] [第几册，默认 1；1b、2b 是调平后的，1c–3c 是现在三册都带增页的，t1d–t4d 是现在的主题局，其余是以前的；duo 看两人对战的抢先一次]
+   运行：node tools/balance.js [局数，默认 600] [第几册，默认 1；1b、2b 是调平后的，1c–3c 是第 17 轮三册都带增页的，2d、3d、t2f–t4f 是第 21 轮起的，其余是以前的；duo 看两人对战的抢先一次]
    替身只看公开标注和自己的勾选，不看对手暗选。它们只是参照，不等于真人。 */
 'use strict';
 for (const f of ['rules', 'features', 'data', 'ai', 'deal', 'game']) require(`../js/${f}.js`);
@@ -57,30 +57,34 @@ function measure(name, n, { book = 1, ...options } = {}) {
   }
   return { win: win / n, rank: rank / n, fell: fell / n / 4, dark: dark / n / 4, mean, words };
 }
-/* 两人对战：甲乙都是“看得粗 4 张”，各有各的杂念。比较不能抢、只有一方会抢、两方一有机会就抢 */
+/* 打完一局两人对战：甲乙都是“看得粗 4 张”，各有各的杂念。rushing 里的人一有机会就抢先；key 换了，杂念也换 */
+function playDuel(seed, { level = 'normal', rush = true, rushing = [0, 2], key = 0 } = {}) {
+  let game = G.create({ id: 'b', seed, mode: 'duo', level, rush });
+  const go = a => { const r = G.act(game, a); if (!r.ok) throw new Error(r.reason); game = r.game; };
+  const best = (seat, cards, k) => top(cards, k, c => AI.common(G.current(game).topic.word, c) + AI.chance('duel', seat, key, game.rounds.length, c) * 5);
+  while (!game.over) {
+    const at = G.stage(game), seat = G.actor(game), by = G.rushers(game).filter(h => rushing.includes(h));
+    const next = h => best(h, R.remaining(G.current(game).round, h), 1)[0];
+    if (at === 'pick') { for (const card of best(seat, G.current(game).topic.cards, 4)) go({ type: 'toggle', card }); go({ type: 'lock' }); }
+    else if (at === 'scored') go({ type: 'next' });
+    else if (G.isHuman(game, seat)) go({ type: 'point', card: next(seat) });
+    else if (by.length) { const h = by[(Number(key) || 0) % by.length]; go({ type: 'rush', card: next(h), seat: h }); }
+    else go({ type: 'ai' });
+  }
+  return game;
+}
+/* 比较不能抢、只有一方会抢、两方一有机会就抢 */
 function duel(n, rushing, book = '1c') {
   const sum = [0, 0, 0, 0], win = [0, 0];
   for (let i = 0; i < n; i++) {
-    let game = G.create({ id: 'b', seed: `${book}-${i}`, mode: 'duo', rush: true });
-    const go = a => { const r = G.act(game, a); if (!r.ok) throw new Error(r.reason); game = r.game; };
-    const best = (seat, cards, k) => top(cards, k, c => AI.common(G.current(game).topic.word, c) + AI.chance('duel', seat, i, game.rounds.length, c) * 5);
-    while (!game.over) {
-      const at = G.stage(game), seat = G.actor(game), by = G.rushers(game).filter(h => rushing.includes(h));
-      const next = h => best(h, R.remaining(G.current(game).round, h), 1)[0];
-      if (at === 'pick') { for (const card of best(seat, G.current(game).topic.cards, 4)) go({ type: 'toggle', card }); go({ type: 'lock' }); }
-      else if (at === 'scored') go({ type: 'next' });
-      else if (G.isHuman(game, seat)) go({ type: 'point', card: next(seat) });
-      else if (by.length) { const h = by[i % by.length]; go({ type: 'rush', card: next(h), seat: h }); }
-      else go({ type: 'ai' });
-    }
-    const rows = G.totals(game);
+    const rows = G.totals(playDuel(`${book}-${i}`, { rushing, key: i }));
     for (const r of rows) sum[r.seat] += r.total / n;
     const [a, b] = [0, 2].map(h => rows.find(r => r.seat === h).total);
     if (a > b) win[0]++; else if (b > a) win[1]++;
   }
   return { mean: sum, win: win.map(x => x / n) };
 }
-module.exports = { PLAYERS, playOut, measure };
+module.exports = { PLAYERS, playOut, playDuel, measure };
 
 if (require.main === module && process.argv[3] === 'duo') {
   const n = Number(process.argv[2]) || 600;

@@ -154,7 +154,7 @@
   readBook();
   function file() {
     readBook();
-    const last = pair() ? XZRecord.before(book, game) : null, r = XZRecord.add(book, game, last?.who, last?.me);
+    const last = duo() ? XZRecord.before(book, game) : null, r = XZRecord.add(book, game, last?.who, last?.me);
     book = r.book;
     filed = { id: game.id, ...r };
     if (r.counted) writeBook();
@@ -817,7 +817,7 @@
     if ($('result').dataset.key === key) return;
     $('result').dataset.key = key;
     if (at === 'final') {
-      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol>${duo() ? '' : versus()}${filedLine()}${treasure()}${daily() ? dayBox() : duo() ? '' : soloBox()}<h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol>${duo() ? '' : rivalMore()}<h2>逐轮回看</h2>` +
+      $('result').innerHTML = `<ol class="board">${sums.map(r => boardRow(r, r.each.join('＋'))).join('')}</ol>${duo() ? '' : versus()}${filedLine()}${treasure()}${daily() ? dayBox() : duo() ? duelBox() : soloBox()}<h2>谁和${duo() ? '谁' : '你'}想到一处</h2><ol class="log rapport">${rapportList()}</ol><h2>对手的脾气</h2><ol class="log tempers">${tempers()}</ol>${duo() ? '' : rivalMore()}<h2>逐轮回看</h2>` +
         game.rounds.map((table, i) => {
           const { rows, log } = roundReport(table);
           const mine = G.humans(game).map(h => `${seatName(h)} ${scores(table.round)[h].total} 星`).join('，');
@@ -1018,6 +1018,14 @@
       <div class="pairup"><button type="button" data-mate>${who ? '换个名字' : '写上名字'}</button><button type="button" data-ours>翻两人图鉴</button></div>` : '<p>这一题以前记过，两人图鉴里不重复收。</p>'}</div>`;
   }
 
+  /* 两人对战的总榜：写上和谁玩的，几局合起来看 */
+  function duelBox() {
+    if (!duo() || pair()) return '';
+    const entry = entryNow(), who = mateNow(), n = who ? XZDuels.read(matesOf(who).duels).count : 0;
+    return `<div class="share" id="duelBox">${entry ? `<p>${who ? `这局记在“${esc(who)}”名下。${seatLine(entry)}` : '写上和谁玩的，几局对战就能合起来看。'}</p>
+      <div class="pairup"><button type="button" data-mate>${who ? '换名字或席位' : '写上名字'}</button>${who ? `<button type="button" data-ours="duel">${n > 1 ? `${n} 局合起来看` : '翻两人图鉴'}</button>` : ''}</div>` : '<p>这一题以前记过，不重复计。</p>'}</div>`;
+  }
+
   const seatLine = g => SEATS.includes(g.me) ? `你坐${'甲乙'[g.me]}席。` : '还没说你坐哪一席。';
   /* 面板问的是哪一处：{ key } 是一局，{ from } 是把一个人名下的全部改名 */
   let naming = null, mySeat = null;   // mySeat：坐在一起的这局里，手机主人坐哪一席
@@ -1026,7 +1034,7 @@
     readBook();
     const old = target.key ? mateNow() : target.from, known = XZRecord.mates(book).map(m => m.who).filter(w => w && w !== old);
     $('mateTitle').textContent = target.key ? '这局和谁玩的' : old ? `给“${old}”改名` : '没写名字的都记给谁';
-    $('mateNote').textContent = `${target.key ? '同一个人的图收在一起。' : '改成已有的名字，两份就并到一起。'}名字只留在这部手机、你做的图片和备份文字里。`;
+    $('mateNote').textContent = `${target.key ? (pair() ? '同一个人的图收在一起。' : '同一个人的对战合起来算。') : '改成已有的名字，两份就并到一起。'}名字只留在这部手机、你做的图片和备份文字里。`;
     mySeat = target.key ? entryNow()?.me ?? null : null;
     $('mateSeat').hidden = !target.key || far();
     showSeat();
@@ -1059,6 +1067,7 @@
   /* 图鉴或面板里改过名字、席位，背后总结页的说法跟着改 */
   function refreshMates() {
     if ($('matesBox')) $('matesBox').outerHTML = matesBox();
+    if ($('duelBox')) $('duelBox').outerHTML = duelBox();
     if ($('leanMore')) $('leanMore').outerHTML = leanMore();
   }
   $('mateForm').addEventListener('submit', e => { e.preventDefault(); nameMate($('mateName').value); });
@@ -1232,26 +1241,27 @@
     $('albumGrid').className = 'albumgrid';
     $('albumGrid').innerHTML = $('albumRows').innerHTML = $('albumTabs').innerHTML = '';
     if (!m) {
-      $('albumNote').textContent = '和朋友走完一局两人默契，一起想到的图会收在这里，每个人单独一份。';
+      $('albumNote').textContent = '和朋友走完一局两人默契，一起想到的图会收在这里，每个人单独一份。两人对战写上名字，战绩也按人记在这里。';
       $('albumRecord').textContent = '';
       return;
     }
     $('albumTabs').hidden = mates.length < 2;
     $('albumTabs').innerHTML = mates.map((x, i) => `<button type="button" data-with="${i}" aria-pressed="${x === m}">${esc(mateLabel(x.who))}</button>`).join('');
-    $('albumNote').textContent = m.cards.length ? '点一张图，看它是哪天、为哪个词想到一处的。' : m.blank ? '以前走完的局没记下是哪几张，再玩一局就开始收。' : '还没有一起想到的图。';
+    $('albumNote').textContent = !m.games.length ? '你们还没玩过两人默契。默契局里一起想到的图，会收在这里。' : m.cards.length ? '点一张图，看它是哪天、为哪个词想到一处的。' : m.blank ? '以前走完的局没记下是哪几张，再玩一局就开始收。' : '还没有一起想到的图。';
     $('albumGrid').innerHTML = m.cards.map(({ card }) => `<button type="button" data-ours="${card}" aria-label="${XZScenes[card].alt}">${XZArt(card)}</button>`).join('');
     const scores = m.games.map(g => g.score), best = XZRecord.closest(m), luck = (XZPair.PICKS ** 2 / 9).toFixed(1);
-    $('albumRecord').textContent = m.who ? `和${m.who}的 ${m.games.length} 局` : `没写名字的 ${m.games.length} 局`;
-    $('albumRows').innerHTML = `<li><b>一起想到 ${m.cards.length} 张不同的图</b><span>最高 ${Math.max(...scores)} 分，平均 ${Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)} 分${m.blank ? `。其中 ${m.blank} 局是以前走完的，没记下是哪几张` : ''}</span></li>`
-      + (best ? `<li><b>最合拍的是“${best.name}”</b><span>平均每轮 ${best.mean.toFixed(1)} 张想到一处；两人都闭着眼选，约 ${luck} 张</span></li>` : '')
-      + m.games.slice().reverse().filter((g, i) => i < 10 || unseated(g)).map(g => `<li><b>${g.score} 分，${XZPair.title(g.score)}</b><span>${[g.at && dateOf(g.at), g.kind === 'far' ? '异地' : '坐在一起', g.met?.map(r => r.w).join('、')].filter(Boolean).join('，')}</span>${canSeat(g) ? `<button type="button" data-reseat="${esc(g.key)}">${seatLine(g).slice(0, -1)}<i>${unseated(g) ? '点一下补上' : '点一下改'}</i></button>` : ''}</li>`).join('')
-      + (m.games.length > 10 ? '<li><span>只列最近 10 局，图和分数都按全部算。</span></li>' : '');
-    $('albumLean').innerHTML = leanOver(m);
+    $('albumLean').innerHTML = (m.games.length ? leanOver(m) : '') + duelOver(m);
     $('mateRename').hidden = false;
     $('mateRename').textContent = m.who ? '改名或并到别人名下' : '给这些局写上名字';
+    if (!m.games.length) return void ($('albumRecord').textContent = '');
+    $('albumRecord').textContent = m.who ? `和${m.who}的 ${m.games.length} 局默契` : `没写名字的 ${m.games.length} 局`;
+    $('albumRows').innerHTML = `<li><b>一起想到 ${m.cards.length} 张不同的图</b><span>最高 ${Math.max(...scores)} 分，平均 ${Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)} 分${m.blank ? `。其中 ${m.blank} 局是以前走完的，没记下是哪几张` : ''}</span></li>`
+      + (best ? `<li><b>最合拍的是“${best.name}”</b><span>平均每轮 ${best.mean.toFixed(1)} 张想到一处；两人都闭着眼选，约 ${luck} 张</span></li>` : '')
+      + m.games.slice().reverse().filter((g, i) => i < 10 || unseated(g)).map(g => `<li><b>${g.score} 分，${XZPair.title(g.score)}</b><span>${[g.at && dateOf(g.at), g.kind === 'far' ? '异地' : '坐在一起', g.met?.map(r => r.w).join('、')].filter(Boolean).join('，')}</span>${seatChip(g)}</li>`).join('')
+      + (m.games.length > 10 ? '<li><span>只列最近 10 局，图和分数都按全部算。</span></li>' : '');
   }
   /* 坐在一起、写了名字、记下了选图的局，才用得着问坐哪一席 */
-  const canSeat = g => g.kind === 'pair' && !!g.who && !!XZRecord.hands(g);
+  const canSeat = g => !!g.who && (g.kind === 'duo' ? !!XZDuels.rounds(g) : g.kind === 'pair' && !!XZRecord.hands(g));
   const unseated = g => canSeat(g) && !SEATS.includes(g.me);
   /* 几局合起来看：两人各从哪儿想起，各押中几次 */
   function leanOver(m) {
@@ -1264,7 +1274,29 @@
       <p class="note">${XZLean.together(both)}只按选过的图和画上的标注粗算。</p>
       <ul class="albumrows"><li><b>各押 ${bets} 次：你押中 ${sum.hits[0]} 次，${who}押中 ${sum.hits[1]} 次</b><span>押中，就是押的那张对方也选了。闭着眼押，约中 ${Math.round(bets * XZPair.PICKS / 9)} 次</span></li></ul>${left && `<p class="note">${left}。</p>`}`;
   }
-  $('albumRows').addEventListener('click', e => {
+  /* 和同一个人的几局对战：输赢、星数、只有两人想到的图，再逐局列出，点一下补上或改席位 */
+  const seatChip = g => canSeat(g) ? `<button type="button" data-reseat="${esc(g.key)}">${seatLine(g).slice(0, -1)}<i>${unseated(g) ? '点一下补上' : '点一下改'}</i></button>` : '';
+  function duelOver(m) {
+    const games = m.duels, sum = XZDuels.read(games), who = esc(m.who), n = sum.count;
+    if (!games.length) return '';
+    const left = [sum.unseated && `有 ${sum.unseated} 局还没说你坐哪一席，在下面点一下就能补上`, sum.unknown && `${sum.unknown} 局没记下选图`].filter(Boolean).join('；');
+    const mean = i => (sum.stars[i] / n).toFixed(1), only = sum.only.slice().reverse(), kinds = [...new Map(only.map(x => [x.card, x])).values()].slice(0, 4);
+    const leans = n > 1 ? sum.rounds.map(XZLean.read) : [];
+    const [a, b] = sum.wins, score = !n ? '' : `<ul class="lean"><li><div><b>${a === b ? `${a} 比 ${b}，不分上下` : a > b ? `你 ${a} 比 ${b} 领先` : `${who} ${b} 比 ${a} 领先`}</b>
+      <span>${sum.ties ? `另有 ${sum.ties} 局打平。` : ''}平均每局，你 ${mean(0)} 星，${who} ${mean(1)} 星。</span></div></li>
+      <li><div><b>${sum.both} 张图想到一处</b><span>你共选 ${sum.picks[0]} 张，${who}共选 ${sum.picks[1]} 张；闭着眼选，约 ${Math.round(sum.luck)} 张会碰上。</span>
+      ${only.length ? `<span>${only.length} 张只有你们俩想到${kinds.length < only.length ? '，最近的' : ''}：</span><span class="pairs">${kinds.map(x => `<i>${XZArt(x.card)}${x.word}</i>`).join('')}</span>` : ''}</div></li>
+      ${leans.map((r, i) => !r.group ? '' : leanRow(r, i ? `<i class="badge s1">友</i> ${who}` : '<i class="badge s0">你</i> 你')).join('')}</ul>`;
+    const rows = games.slice().reverse().filter((g, i) => i < 10 || unseated(g)).map(g => {
+      const list = XZDuels.rounds(g), [x, y] = (g.each || []).map(e => e.reduce((p, q) => p + q));
+      const [, , , rush] = g.key.split('|'), known = SEATS.includes(g.me);
+      const head = !list ? `${g.won ? `${'甲乙'[g.won - 1]}胜` : '平局'}，最高 ${g.score} 星` : known ? `你 ${g.me ? y : x} 星，${who} ${g.me ? x : y} 星` : `甲 ${x} 星，乙 ${y} 星`;
+      return `<li><b>${head}</b><span>${[g.at && dateOf(g.at), rush && '可抢先', list?.map(r => r.word).join('、')].filter(Boolean).join('，')}</span>${seatChip(g)}</li>`;
+    }).join('');
+    return `<section id="albumDuel"><h2>和${who}的 ${games.length} 局对战</h2>${score}${left && `<p class="note">${left}。</p>`}${leans.some(r => r.group) ? '<p class="note">从哪儿想起，只按选过的图和画上的标注粗算。</p>' : ''}
+      <ul class="albumrows">${rows}${games.length > 10 ? `<li><span>逐局只列最近 10 局，上面按最近 ${XZDuels.LOOK} 局算。</span></li>` : ''}</ul></section>`;
+  }
+  $('albumBody').addEventListener('click', e => {
     const b = e.target.closest('[data-reseat]');
     if (!b) return;
     readBook();
@@ -1275,7 +1307,7 @@
     renderAlbum();
     refreshMates();
     /* 上面那段长短会变，让手指下的按钮留在原处 */
-    const now = [...$('albumRows').querySelectorAll('[data-reseat]')].find(x => x.dataset.reseat === key);
+    const now = [...$('albumBody').querySelectorAll('[data-reseat]')].find(x => x.dataset.reseat === key);
     if (now) { $('albumBody').scrollTop += now.getBoundingClientRect().top - top; now.focus({ preventScroll: true }); }
   });
   $('mateRename').addEventListener('click', () => openMate({ from: shelfMate }));
@@ -1841,7 +1873,7 @@
     if (e.target.closest('[data-why]')) return showWhys(!whys);
     if (e.target.closest('[data-album]')) return openAlbum(themeNow());
     if (e.target.closest('[data-rivals]')) return openAlbum(-1, null, 'albumLean');
-    if (e.target.closest('[data-ours]')) return openAlbum(-1, mateNow(), e.target.closest('[data-ours="lean"]') ? 'albumLean' : '');
+    if (e.target.closest('[data-ours]')) return openAlbum(-1, mateNow(), { lean: 'albumLean', duel: 'albumDuel' }[e.target.closest('[data-ours]').dataset.ours] || '');
     if (e.target.closest('[data-mate]')) return openMate({ key: entryNow().key });
     if (e.target.id === 'posterOpen') return openPoster();
     if (e.target.id === 'farSend') return navigator.share({ text: outText() }).catch(() => { /* 取消了 */ });

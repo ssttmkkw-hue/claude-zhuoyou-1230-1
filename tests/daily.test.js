@@ -38,11 +38,11 @@ test('一年的题：每天合格可重现，连着三天不重图，连着九�
   assert.ok(routes.size > 30, `三十六天里有 ${routes.size} 条不同路线`);
 });
 
-test('头两期已经有人做过，题目不变；第 3 期起用调平后的路线，第 5 期第三册带增页，第 6 期起三册都带', () => {
+test('头两期已经有人做过，题目不变；第 3 期起用调平后的路线，第 5 期第三册带增页，第 6 期起三册都带，第 7 期起后两册用第二批增页', () => {
   const [a, b] = days(2);
   assert.equal(XZDeal.chance(JSON.stringify([XZDeal.plan(a), XZDeal.plan(b)])), 0.6378166584763676);
   assert.equal(XZDeal.stampOf(a, 2), XZDeal.stampOf('2-1', 2));
-  for (const seed of days(40).slice(2)) assert.equal(XZDeal.stampOf(seed, 2), XZDeal.stampOf((D.no(seed) < 6 ? ['1b-1', '2b-1', '3b-1'] : ['1c-1', '2c-1', '3c-1'])[D.no(seed) % 3], 2), seed);
+  for (const seed of days(40).slice(2)) assert.equal(XZDeal.stampOf(seed, 2), XZDeal.stampOf((D.no(seed) < 6 ? ['1b-1', '2b-1', '3b-1'] : D.no(seed) < 7 ? ['1c-1', '2c-1', '3c-1'] : ['1c-1', '2d-1', '3d-1'])[D.no(seed) % 3], 2), seed);
   assert.equal(D.no('d20270104'), 6);
 });
 

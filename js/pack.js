@@ -4,11 +4,11 @@
 (function (root) {
   'use strict';
   const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  const PREFIX = ['2', '3', '1b', '2b', '3b', '1c', '2c', '3c', ...['', 'b', 'c', 'd', 'e'].flatMap(v => [1, 2, 3, 4].map(n => `t${n}${v}`))];
+  const PREFIX = ['2', '3', '1b', '2b', '3b', '1c', '2c', '3c', ...['', 'b', 'c', 'd', 'e'].flatMap(v => [1, 2, 3, 4].map(n => `t${n}${v}`)), '2d', '3d', 't2f', 't3f', 't4f'];
   /* 种子的写法共 6 位：不足 60 的是前缀号，其余四种另算 */
   const DAY = 61, PLAIN = 62, OTHER = 63;
   const LEVELS = ['easy', 'normal', 'hard'];
-  const RAW = 0, SOLO = 1, DUO = 2, DAILY = 3, PAIR = 4, FAR = 5, PICKED = 6;   // PICKED：记了选图的单人局和每日一题；7 留着，再多就要靠它转接
+  const RAW = 0, SOLO = 1, DUO = 2, DAILY = 3, PAIR = 4, FAR = 5, PICKED = 6, MORE = 7;   // PICKED：记了选图的单人局和每日一题。MORE 后面再跟一位：0 是记了选图的两人对战，1 留着给以后
   const NONE = 0, SPOTS = 1, CARDS = 2;
 
   function writer() {
@@ -69,13 +69,28 @@
     return `${kind === PLAIN ? '' : `${PREFIX[kind]}-`}${r.put(32)}`;
   }
 
+  /* 选了哪几个位置，九位里每位一张 */
+  const mask = s => [...s].reduce((n, at) => n + 2 ** Number(at), 0);
+  const takeMask = r => { const n = r.put(9); return [...'012345678'].filter(at => n >> at & 1).join(''); };
+
   /* ctx：names 是名字表；last 是上一局默契的开局时刻，后一局只写差多少；topics 免得同一题算几遍 */
   function putGame(w, g, ctx) {
     const [mode, level, seed, rush] = g.key.split('|');
+    if (g.kind === 'duo' && g.p) {   // 总分和胜负由各轮净分推出，不必写
+      w.put(MORE, 3); w.put(0, 1);
+      putSeed(w, seed);
+      w.put(LEVELS.indexOf(level), 2); w.put(rush ? 1 : 0, 1);
+      w.num(g.who ? ctx.names.indexOf(g.who) + 1 : 0, 3); w.put(g.me === undefined ? 0 : g.me + 1, 2);
+      const at = parseInt(g.at, 36);
+      w.int(at - ctx.last, 6);
+      ctx.last = at;
+      g.p.flat().forEach(s => w.put(mask(s), 9));
+      return g.each.flat().forEach(n => w.int(n, 3));
+    }
     const type = { solo: SOLO, duo: DUO, day: DAILY, pair: PAIR, far: FAR }[g.kind];
     if (g.p) { w.put(PICKED, 3); w.put(g.kind === 'day' ? 1 : 0, 1); } else w.put(type, 3);
     putSeed(w, seed);
-    if (g.p) g.p.forEach(s => w.put([...s].reduce((n, at) => n + 2 ** Number(at), 0), 9));
+    if (g.p) g.p.forEach(s => w.put(mask(s), 9));
     if (g.p && type === SOLO) {   // 总分就是四轮之和，不必写
       w.put(LEVELS.indexOf(level), 2); w.put(rush ? 1 : 0, 1); w.put(g.won, 1);
       return g.each.forEach(n => w.int(n, 3));
@@ -108,11 +123,18 @@
   function takeGame(r, ctx) {
     let type = r.put(3);
     if (type === RAW) return JSON.parse(r.text());
-    must(type <= PICKED, '不认得的玩法');
+    if (type === MORE) {
+      must(r.put(1) === 0, '不认得的玩法');
+      const seed = takeSeed(r), level = LEVELS[r.put(2)], rush = !!r.put(1), who = ctx.names[r.num(3) - 1], me = r.put(2) - 1;
+      ctx.last += r.int(6);
+      const p = [0, 1, 2, 3].map(() => [takeMask(r), takeMask(r)]), each = [0, 1].map(() => [0, 1, 2, 3].map(() => r.int(3)));
+      const [a, b] = each.map(list => list.reduce((x, y) => x + y));
+      return { key: ['duo', level, seed, ...(rush ? ['rush'] : [])].join('|'), kind: 'duo', score: Math.max(a, b), won: a === b ? 0 : a > b ? 1 : 2, at: ctx.last.toString(36), each, p, ...(who && { who }), ...(me >= 0 && { me }) };
+    }
     const picked = type === PICKED;
     if (picked) type = r.put(1) ? DAILY : SOLO;
     const seed = takeSeed(r);
-    const p = picked && [0, 1, 2, 3].map(() => { const n = r.put(9); return [...'012345678'].filter(at => n >> at & 1).join(''); });
+    const p = picked && [0, 1, 2, 3].map(() => takeMask(r));
     if (picked && type === SOLO) {
       const level = LEVELS[r.put(2)], rush = !!r.put(1), won = r.put(1), each = [0, 1, 2, 3].map(() => r.int(3));
       return { key: ['solo', level, seed, ...(rush ? ['rush'] : [])].join('|'), kind: 'solo', level, score: each.reduce((a, b) => a + b), won, ...(rush && { rush }), each, p };

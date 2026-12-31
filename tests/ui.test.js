@@ -1,12 +1,12 @@
 /* 用本机 Chrome 的调试协议发真实触摸，不需要安装依赖。
    运行：node tools/test.js（分四份并行）或 node --test tests/*.test.js（依次跑，十分钟以上）。
-   可用 CHROME 指定浏览器，SHOTS 指定截图目录，UI_PART=2/4 只跑四份里的第二份。 */
+   可用 CHROME 指定浏览器，ONLY=字样 只跑名字里带它的，SHOTS 指定截图目录，UI_PART=2/4 只跑四份里的第二份。 */
 'use strict';
 const nodeTest = require('node:test');
 /* 各测试用独立的浏览器环境，互不依赖，可以按次序轮流分到几份里 */
 const [part, parts] = (process.env.UI_PART || '1/1').split('/').map(Number);
 let dealt = 0;
-const test = (name, fn) => { if (dealt++ % parts === part - 1) nodeTest(name, fn); };
+const test = (name, fn) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; if (dealt++ % parts === part - 1) nodeTest(name, fn); };
 test.before = nodeTest.before;
 test.after = nodeTest.after;
 const assert = require('node:assert/strict');
@@ -1176,7 +1176,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
   });
 }
 
-for (const [w, h, seed] of [[320, 568, '3-7'], [390, 664, '3-7'], [430, 932, '3-7'], [390, 844, '3b-1'], [430, 932, '3c-1'], [320, 568, '1c-1'], [390, 844, '2c-1']]) {
+for (const [w, h, seed] of [[320, 568, '3-7'], [390, 664, '3-7'], [430, 932, '3-7'], [390, 844, '3b-1'], [430, 932, '3c-1'], [320, 568, '1c-1'], [390, 844, '2c-1'], [320, 568, '2d-1'], [390, 844, '3d-1']]) {
   test(`${w}×${h}：整册（${seed}）走完四轮，刷新恢复；大图、结算、总榜都放得下`, async () => {
     const p = await openPage(w, h, { seed, start: null });
     await p.tap('#action'); await p.settle();
@@ -1210,7 +1210,9 @@ for (const [w, h, seed] of [[320, 568, '3-7'], [390, 664, '3-7'], [430, 932, '3-
     assert.equal(new Set(words).size, 4);
     /* 每册原有的图号、增页的图号、每局至少几张新图；'3-' 是旧链接，不该有新图 */
     const [from, extra, least] = { 1: [1, [121, 126], 2], 2: [37, [127, 132], 2], 3: [73, [109, 120], 5] }[seed[0]];
-    const no = seen.map(c => Number(c.slice(1))), fresh = no.filter(n => n >= extra[0] && n <= extra[1]);
+    const later = { '2d': [133, 138], '3d': [139, 144] }[seed.slice(0, 2)] || [0, -1], within = ([a, b]) => n => n >= a && n <= b;
+    const no = seen.map(c => Number(c.slice(1))), fresh = no.filter(n => within(extra)(n) || within(later)(n));
+    if (later[0]) assert.ok(no.some(within(later)), '碰得到第二批增页');
     assert.ok(no.every(n => (n >= from && n < from + 36) || fresh.includes(n)), '只用这一册的图');
     if (seed[1] === '-') assert.equal(fresh.length, 0, '旧链接里没有新图');
     else assert.ok(fresh.length >= least, '碰得到增页里的新图');
@@ -1365,7 +1367,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     }
     /* 每轮两张重合；第 1、3、4 轮都押第 1 张得 4 分，第 2 轮甲押第 2 张，两人都押中也得 4 分 */
     assert.match(await b.text('#hint'), /四轮共 16 分/);
-    assert.match(await b.text('.filed'), /图鉴新收 8 张，现有 8 \/ 132/);
+    assert.match(await b.text('.filed'), /图鉴新收 8 张，现有 8 \/ 144/);
     assert.deepEqual(await b.js(AUDIT), []);
     await b.shot('85-far-final');
     const reply = await grab(b);
@@ -1455,7 +1457,7 @@ test('异地链接残缺时说明并照常可玩；先玩别的；战绩可清�
   await q.tap('#albumClear'); await q.settle();
   assert.equal(await q.isOpen('album'), true);
   await q.tap('#albumClear'); await q.settle();
-  assert.match(await q.text('#albumOpen'), /0 \/ 132/);
+  assert.match(await q.text('#albumOpen'), /0 \/ 144/);
   await p.close();
 });
 
@@ -1737,9 +1739,9 @@ test('备份与合并：复制、贴到另一个浏览器、残缺的说明、�
   await q.tap('#backupCopy'); await q.settle();
   assert.equal(await q.js('document.getElementById("backupText").value'), text, '复制不了时给出原文');
   await q.tap('#albumClose'); await q.settle();
-  assert.match(await q.text('#albumOpen'), /2 \/ 132/);
+  assert.match(await q.text('#albumOpen'), /2 \/ 144/);
   await q.reload(); await q.settle();
-  assert.match(await q.text('#albumOpen'), /2 \/ 132/);
+  assert.match(await q.text('#albumOpen'), /2 \/ 144/);
   await q.close();
 });
 
@@ -1788,13 +1790,13 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     assert.match(await p.text('#albumRows'), /一个人玩，标准1 局/);
     await p.tap('#albumClose'); await p.settle();
     await p.tap('#action'); await p.settle();
-    assert.match(await wordsOf(), /^t3d-/, '换题再来');
+    assert.match(await wordsOf(), /^t3f-/, '换题再来');
     assert.ok(!words.includes(await p.text('#word')), '没有马上碰到刚玩过的词');
     await p.tap('#menuOpen'); await p.settle(); await p.tap('#menuHome'); await p.settle();
     await p.tap('#themeOpen'); await p.settle();
     await p.tap('[data-theme="-1"]'); await p.settle();
     await p.tap('#action'); await p.settle();
-    assert.match(await wordsOf(), /^[123]c-/);
+    assert.match(await wordsOf(), /^(1c|2d|3d)-/);
     await p.close();
   });
 }
@@ -1858,7 +1860,7 @@ test('主题局发给朋友：首页说明主题，词图相同；两人默契�
   for (const way of ['#waysHere', '#waysFar']) {
     await q.tap('#third'); await q.settle();
     await q.tap(way); await q.settle();
-    assert.match(await seedOf(), /^t4d-/);
+    assert.match(await seedOf(), /^t4f-/);
     await q.tap('#menuOpen'); await q.settle();
     assert.equal(await q.text('#menuLevel'), '主题“心事”。');
     await q.tap('#menuHome'); await q.settle();
@@ -1977,7 +1979,7 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     assert.match(await p.text('#albumRecord'), /和名字正好有八个字的 2 局/);
     await p.tap('#bookMine'); await p.settle();
     await check();
-    assert.equal(await p.text('#albumCount'), '16 / 132');
+    assert.equal(await p.text('#albumCount'), '16 / 144');
     assert.equal(await p.js('document.querySelectorAll("#albumTabs button").length'), 5);
     await p.reload(); await p.settle();
     assert.match(await p.text('#matesBox'), /记在“名字正好有八个字”名下/);
@@ -2013,13 +2015,6 @@ test('默契图片：微信里只教长按；画不出来时说明；断网也�
   assert.deepEqual(await q.js(AUDIT), []);
   await q.shot('147-ours-empty');
   await q.close();
-});
-
-/* 每一份都要查自己跑过的页面 */
-nodeTest('全程无控制台错误，也没有站外请求', () => {
-  assert.deepEqual(problems, []);
-  assert.ok(requests.length);
-  assert.deepEqual(requests.filter(u => !u.startsWith(origin + BASE) && !u.startsWith('data:') && u !== 'about:blank'), []);
 });
 
 const byKey = (a, b) => a - b;
@@ -2222,6 +2217,86 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
   });
 }
 
+/* 直接从第四轮揭完接着走：前面的由替身打完 */
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`${w}×${h}：两人对战合起来看：写名字与席位、沿用上一局、补席位、改名，数字与另算的一致，刷新后还在`, async () => {
+    const { playDuel } = require('../tools/balance.js');
+    for (const f of ['pair', 'daily', 'pack', 'record', 'duels', 'lean']) require(`../js/${f}.js`);
+    const { XZRecord: B, XZDuels: D, XZGame: G } = globalThis, at = hours => (Date.now() - hours * 36e5).toString(36);
+    const near = { ...playDuel('2d-7', { rush: false }), id: at(0) }, save = JSON.stringify({ link: '2d-7&normal', data: G.pack({ ...near, over: false }) });
+    let past = B.add(B.empty(), { ...playDuel('1c-3', { key: 3 }), id: at(30) }, '小雨').book;
+    past = B.add(past, { ...playDuel('3d-4', { key: 4 }), id: at(1) }, '小雨', 0).book;
+    past.games.unshift({ key: 'duo|normal|9', kind: 'duo', score: 12, won: 2, who: '小雨' });
+    const start = book => openPage(w, h, { seed: '2d-7', start: null, query: '&level=normal', before: `if (!localStorage.getItem('xinzhao-save')) { localStorage.setItem('xinzhao-save', ${JSON.stringify(save)}); localStorage.setItem('xinzhao-book', ${JSON.stringify(JSON.stringify(book))}); }` });
+    const check = async p => { assert.deepEqual(await p.js(AUDIT), []); assert.deepEqual(await p.js(FITS), []); };
+    const bookOf = async p => B.read(await p.js('localStorage.getItem("xinzhao-book")'));
+    const roomy = p => p.js('[...document.querySelectorAll("#albumBody button")].every(b => !b.offsetWidth || (b.offsetWidth >= 44 && b.offsetHeight >= 44)) && document.getElementById("albumBody").scrollWidth <= document.getElementById("albumBody").clientWidth');
+    const finish = async p => { await p.tap('#action'); await p.settle(); await p.tap('#action'); await p.settle(); assert.equal(await p.text('#word'), '总榜'); };
+    /* 页面上的数与另算的一致 */
+    const agree = async (p, who, n) => {
+      const sum = D.read(B.mates(await bookOf(p)).find(m => m.who === who).duels), [a, b] = sum.wins, text = await p.text('#albumDuel');
+      assert.equal(sum.count, n);
+      assert.ok(text.includes(a === b ? `${a} 比 ${b}，不分上下` : a > b ? `你 ${a} 比 ${b} 领先` : `${who} ${b} 比 ${a} 领先`), text);
+      assert.ok(text.includes(`你 ${(sum.stars[0] / n).toFixed(1)} 星，${who} ${(sum.stars[1] / n).toFixed(1)} 星`) && text.includes(`${sum.both} 张图想到一处`), text);
+      if (sum.only.length) assert.ok(text.includes(`${sum.only.length} 张只有你们俩想到`), text);
+    };
+
+    /* 没有以前的局：先写名字、选席位 */
+    const q = await start(B.empty());
+    await finish(q);
+    assert.match(await q.text('#duelBox'), /写上和谁玩的/);
+    await bring(q, '#duelBox'); await check(q); await q.shot('210-duel-box');
+    await q.tap('#duelBox [data-mate]'); await q.settle();
+    assert.match(await q.text('#mateNote'), /对战合起来算/);
+    await check(q);
+    await q.tap('#mateSeat [data-seat="1"]');
+    await q.js('document.getElementById("mateName").value = "<b>阿青"');
+    await q.tap('#mateSave'); await q.settle();
+    assert.match(await q.text('#duelBox'), /记在“<b>阿青”名下。你坐乙席。/);
+    await bring(q, '#duelBox [data-ours]'); await q.tap('#duelBox [data-ours]'); await q.settle();
+    await check(q);
+    await agree(q, '<b>阿青', 1);
+    assert.equal(await q.text('#albumRecord'), '', '没有默契局就不写默契的战绩');
+    assert.match(await q.text('#albumNote'), /还没玩过两人默契/);
+    assert.equal(await roomy(q), true);
+    await q.shot('211-duel-one');
+    await q.close();
+
+    /* 一小时前和小雨玩过：名字席位沿用 */
+    const p = await start(past);
+    await finish(p);
+    assert.match(await p.text('#duelBox'), /记在“小雨”名下。你坐甲席。/);
+    assert.equal(await p.text('#duelBox [data-ours]'), '2 局合起来看');
+    await bring(p, '#duelBox [data-ours]'); await p.tap('#duelBox [data-ours]'); await p.settle();
+    await check(p);
+    await agree(p, '小雨', 2);
+    assert.match(await p.text('#albumDuel > .note'), /有 1 局还没说你坐哪一席.*1 局没记下选图/);
+    assert.equal(await roomy(p), true);
+    await p.shot('212-duel-over');
+    const seatOf = '[data-reseat="duo|normal|1c-3|rush"]';
+    await bring(p, seatOf); await p.shot('213-duel-rows');
+    const y = (await p.centre(seatOf))[1];
+    await p.tap(seatOf); await p.settle();
+    assert.match(await p.text(seatOf), /你坐甲席点一下改/);
+    assert.ok(Math.abs((await p.centre(seatOf))[1] - y) < 3, '按钮没有跑开');
+    await p.tap(seatOf); await p.settle();
+    await agree(p, '小雨', 3);
+    assert.equal(await p.text('#duelBox [data-ours]'), '3 局合起来看', '背后的总榜也跟着改');
+    await p.tap('#albumClose'); await p.settle();
+    await p.reload(); await p.settle();
+    assert.equal(await p.text('#duelBox [data-ours]'), '3 局合起来看');
+    await bring(p, '#duelBox [data-ours]'); await p.tap('#duelBox [data-ours]'); await p.settle();
+    await agree(p, '小雨', 3);
+    await bring(p, '#mateRename'); await p.tap('#mateRename'); await p.settle();
+    await p.js('document.getElementById("mateName").value = "阿青"');
+    await p.tap('#mateSave'); await p.settle();
+    await agree(p, '阿青', 3);
+    await p.tap('#albumClose'); await p.settle();
+    assert.match(await p.text('#duelBox'), /记在“阿青”名下/);
+    await p.close();
+  });
+}
+
 /* 一小时前和小雨玩过第一册的另一局，这局会再碰到其中的图 */
 for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
   test(`${w}×${h}：再见到同一幅画：换一句打头，比一比上回配的词，刷新后不变；没见过的照常`, async () => {
@@ -2376,4 +2451,11 @@ test('和三位对手：没有单人局时不提；只有旧局或只走完一�
     assert.deepEqual(await p.js(AUDIT), []);
     await p.close();
   }
+});
+
+/* 放在最后，前面每一项都管得到。每一份都要查自己跑过的页面 */
+nodeTest('全程无控制台错误，也没有站外请求', () => {
+  assert.deepEqual(problems, []);
+  assert.ok(requests.length);
+  assert.deepEqual(requests.filter(u => !u.startsWith(origin + BASE) && !u.startsWith('data:') && u !== 'about:blank'), []);
 });
